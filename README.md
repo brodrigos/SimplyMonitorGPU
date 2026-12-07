@@ -109,6 +109,11 @@ docs/screenshot.png               Screenshot usado neste README
 - A lista considera unidades locais retornadas pelo `psutil` (`all=False`); unidades de CD-ROM são ignoradas.
 - O app não possui tela de configuração; cores, tamanho e intervalo de atualização são definidos no código.
 
+## Release v1.0.1
+
+- Ícone próprio do SimplyMonitorGPU no executável, no instalador e nos atalhos.
+- Sem mudanças de comportamento em relação à v1.0.0: discos, reescaneamento, menu **Sair**.
+
 ## Release v1.0.0
 
 - Primeira versão publicada com leitura de discos locais e porcentagem por unidade.
