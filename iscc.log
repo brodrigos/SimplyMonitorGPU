@@ -1,0 +1,15 @@
+== ISCC log ==
+Candidatos: C:\Program Files\Inno Setup 6\ISCC.exe; C:\Program Files (x86)\Inno Setup 6\ISCC.exe; C:\Program Files\Inno Setup 7\ISCC.exe; C:\Program Files (x86)\Inno Setup 7\ISCC.exe; C:\Program Files (x86)\Inno Setup 6\ISCC.exe
+Usando: C:\Program Files (x86)\Inno Setup 6\ISCC.exe
+
+
+Error on line 35 in D:\a\SimplyMonitorGPU\SimplyMonitorGPU\installer\SimplyMonitorGPU.iss: Parameter "Flags" includes an unknown flag.
+Compile aborted.
+Preprocessing
+Exception: D:\a\_temp\7b5ddfed-22f5-4e12-b7ac-c416a80054f5.ps1:28
+Line |
+  28 |  … $LASTEXITCODE -ne 0) { throw "ISCC falhou com codigo $LASTEXITCODE" }
+     |                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | ISCC falhou com codigo 2
+
+
