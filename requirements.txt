@@ -1,4 +1,4 @@
 psutil>=5.9
-nvidia-ml-py>=12
+nvidia-ml-py>=13.615.71
 pystray>=0.19
 pillow>=10
