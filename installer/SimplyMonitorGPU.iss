@@ -1,6 +1,6 @@
 ; SimplyMonitorGPU - instalador do Windows
 #define AppName "SimplyMonitorGPU"
-#define AppVersion "1.0.0"
+#define AppVersion "1.0.2"
 #define AppPublisher "brodrigos"
 #define AppExe "monitorGPU.exe"
 
@@ -22,7 +22,7 @@ WizardStyle=modern
 PrivilegesRequired=lowest
 SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
-VersionInfoVersion=1.0.0.0
+VersionInfoVersion=1.0.2.0
 
 [Languages]
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
