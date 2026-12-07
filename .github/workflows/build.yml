@@ -39,10 +39,10 @@ jobs:
           if ($env:GITHUB_EVENT_NAME -eq "release") {
             $tag = "${{ github.event.release.tag_name }}"
             if ($tag -ne "v$version") {
+              Write-Host "::error::Tag $tag nao corresponde a version.py ($version)"
               throw "Tag $tag nao corresponde a version.py ($version)"
             }
           }
-          "APP_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "versao: $version"
 
       - name: Unit tests (logica pura)
@@ -87,19 +87,23 @@ jobs:
             if ($cmd) { $iscc = $cmd.Source }
           }
           if (-not $iscc) { throw "ISCC.exe nao encontrado" }
-          & $iscc "/Qp" "/DAppVersion=$env:APP_VERSION" "installer\SimplyMonitorGPU.iss"
+          $version = (python -c "import version; print(version.__version__)").Trim()
+          & $iscc "/Qp" "/DAppVersion=$version" "installer\SimplyMonitorGPU.iss"
           if ($LASTEXITCODE -ne 0) { throw "ISCC falhou com codigo $LASTEXITCODE" }
 
       - name: Check versions embedded in artifacts
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $expected = "$env:APP_VERSION.0"
+          $version = (python -c "import version; print(version.__version__)").Trim()
+          $expected = "$version.0"
           foreach ($path in @("dist\monitorGPU.exe", "installer\Output\SimplyMonitorGPU-Setup.exe")) {
             $info = (Get-Item $path).VersionInfo
-            Write-Host "$path -> FileVersion=$($info.FileVersion) ProductVersion=$($info.ProductVersion)"
-            if ($info.FileVersion -ne $expected) {
-              throw "$path reporta $($info.FileVersion), esperado $expected"
+            $got = "$($info.FileVersion)"
+            Write-Host "$path -> FileVersion=$got ProductVersion=$($info.ProductVersion) esperado=$expected"
+            if ($got -ne $expected) {
+              Write-Host "::error::$path FileVersion=$got ProductVersion=$($info.ProductVersion) esperado=$expected"
+              throw "$path reporta $got, esperado $expected"
             }
           }
 
