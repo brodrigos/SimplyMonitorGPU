@@ -107,6 +107,8 @@ jobs:
               throw "$path reporta $got, esperado $expected"
             }
           }
+          # A verificação do tools/release.py precisa ler o mesmo valor no Windows.
+          python -c "from tools import release; v = release.read_pe_versions(r'dist\monitorGPU.exe'); assert release.version_matches(v.get('FileVersion'), '$version'), v; print('release.py leu', v)"
 
       - name: Upload build artifacts
         if: always()

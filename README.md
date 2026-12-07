@@ -142,6 +142,26 @@ Arquivos gerados:
 
 `version.py` é a única fonte da versão. O CI lê esse arquivo, passa o valor ao Inno Setup (`/DAppVersion=`) e gera o recurso de versão do PyInstaller; a tag da release é comparada com ele, e os binários gerados são conferidos antes do upload. Foi assim que a divergência da v1.0.1 (instalador reportando 1.0.0) deixou de ser possível sem o build falhar.
 
+### Publicando uma release
+
+O fluxo inteiro — subir a versão, commitar, criar a tag, publicar, esperar o CI e conferir os assets — está em [`tools/release.py`](tools/release.py). Rode a partir de `main`, com a árvore limpa e o `gh` autenticado (`gh auth login`):
+
+```powershell
+python tools/release.py --bump patch --notes-file NOTAS.md --readme
+python tools/release.py --version 1.1.0 --notes "..." --readme
+python tools/release.py --bump patch --dry-run    # só mostra o plano
+```
+
+O que o script faz:
+
+1. exige branch `main` limpa, `gh` autenticado e a tag ainda inexistente;
+2. troca a linha `__version__` de `version.py` (e, com `--readme`, insere a seção de release no README);
+3. commita, faz push e cria a release apontando para o commit enviado;
+4. espera o workflow do evento `release` e mostra o passo que falhou, se houver;
+5. baixa os dois assets, compara o `sha256` com o digest da API e confere `FileVersion`/`ProductVersion` com a versão da tag.
+
+Ele nunca força nada: se a tag já existir, se o CI falhar ou se algum binário reportar outra versão, o script para com erro em vez de reescrever histórico.
+
 ### Assinatura de código
 
 Sem certificado, o SmartScreen avisa na primeira execução. Para assinar, é preciso um certificado de assinatura de código (por exemplo, Azure Trusted Signing ou um certificado EV) e então:
@@ -166,10 +186,12 @@ assets/icon.ico                   Ícone do app (executável, instalador e atalh
 assets/icon.png                   Versão PNG do ícone (usada na bandeja)
 installer/SimplyMonitorGPU.iss    Script do instalador (Inno Setup)
 tests/test_core.py                Testes de lógica pura e de consistência de versão
+tests/test_release.py             Testes do script de release
 tests/ui_smoke.py                 Teste de UI: 0, 1, 3 discos + temas + persistência
 tools/make_icon.py                Gera o ícone (tema escuro + barras do app)
 tools/make_version_files.py       Gera o recurso de versão do executável
-tools/capture_screenshot.py       Captura real da janela para o README
+tools/release.py                  Publica a release e confere os assets
+tools/capture_screenshot.py       Captura real da janela e dos temas para o README
 .github/workflows/build.yml       CI: testes, screenshot, exe, instalador e release
 docs/screenshot.png               Screenshot usado neste README
 ```
