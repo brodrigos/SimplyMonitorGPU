@@ -1,0 +1,45 @@
+# SimplyMonitorGPU - instalador do Windows
+#define AppName "SimplyMonitorGPU"
+#define AppVersion "1.0.0"
+#define AppPublisher "brodrigos"
+#define AppExe "monitorGPU.exe"
+
+[Setup]
+AppId={{B7C3F1B2-5E4D-4F0A-9C1E-6D2A7F8B3C11}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppPublisher={#AppPublisher}
+AppPublisherURL=https://github.com/brodrigos/SimplyMonitorGPU
+AppSupportURL=https://github.com/brodrigos/SimplyMonitorGPU/issues
+DefaultDirName={autopf}\{#AppName}
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+OutputDir=Output
+OutputBaseFilename=SimplyMonitorGPU-Setup
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+PrivilegesRequired=lowest
+ArchitecturesInstallIn64BitMode=x64compatible
+UninstallDisplayIcon={app}\{#AppExe}
+VersionInfoVersion=1.0.0.0
+
+[Languages]
+Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "autostart"; Description: "Iniciar com o Windows"; GroupDescription: "Opções:"
+Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDescription: "Opções:"; Flags: unchecked
+
+[Files]
+Source: "..\dist\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion closeapplication
+
+[Icons]
+Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{group}\Desinstalar {#AppName}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+Name: "{userstartup}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: autostart
+
+[Run]
+Filename: "{app}\{#AppExe}"; Description: "Executar {#AppName}"; Flags: nowait postinstall skipifsilent

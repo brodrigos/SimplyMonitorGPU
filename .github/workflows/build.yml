@@ -1,0 +1,65 @@
+name: Build Windows release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pillow pyinstaller
+
+      - name: UI smoke test (0, 1 e 3 discos)
+        run: python tests/ui_smoke.py
+
+      - name: Capture screenshot
+        run: python tools/capture_screenshot.py
+
+      - name: Build executable
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name monitorGPU monitorGPU.py
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = "${env:ProgramFiles}\Inno Setup 6\ISCC.exe" }
+          & $iscc "installer\SimplyMonitorGPU.iss"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SimplyMonitorGPU
+          path: |
+            dist/monitorGPU.exe
+            installer/Output/SimplyMonitorGPU-Setup.exe
+            docs/screenshot.png
+
+      - name: Attach assets to release
+        if: github.event_name == 'release'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" `
+            "dist\monitorGPU.exe" `
+            "installer\Output\SimplyMonitorGPU-Setup.exe" `
+            --clobber

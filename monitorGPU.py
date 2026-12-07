@@ -1,8 +1,25 @@
-import tkinter as tk
-import psutil
+import subprocess
 import threading
 import time
-import subprocess
+import tkinter as tk
+
+import psutil
+
+BG = "#18181b"
+BG_ALT = "#27272a"
+BORDER = "#3f3f46"
+TEXT = "#f4f4f5"
+TEXT_MUTED = "#a1a1aa"
+
+WIDTH = 230
+DISK_RESCAN_MS = 5000
+DISK_COLORS = ["#f472b6", "#fbbf24", "#22d3ee", "#c084fc", "#4ade80"]
+BASE_METRICS = [
+    ("CPU", "CPU", "#38bdf8"),
+    ("RAM", "RAM", "#a78bfa"),
+    ("GPU", "GPU", "#34d399"),
+    ("VRAM", "VRAM", "#fb923c"),
+]
 
 # Inicialização segura da NVML da NVIDIA
 NVML_AVAILABLE = False
@@ -10,29 +27,29 @@ NVML_HANDLE = None
 
 try:
     import pynvml
+
     pynvml.nvmlInit()
     NVML_HANDLE = pynvml.nvmlDeviceGetHandleByIndex(0)
     NVML_AVAILABLE = True
 except Exception:
     NVML_AVAILABLE = False
 
+
 class SystemMonitorOverlay:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("SysMonitor Pro")
-        
+
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
         self.root.attributes("-alpha", 0.88)
-        self.root.configure(bg="#18181b")
+        self.root.configure(bg=BG)
 
-        screen_w = self.root.winfo_screenwidth()
-        # Altura reduzida para eliminar o espaço vazio inferior
-        self.root.geometry(f"230x125+{screen_w - 250}+20")
+        self.screen_w = self.root.winfo_screenwidth()
+        self.window_pos = (self.screen_w - WIDTH - 20, 20)
 
         self.root.bind("<Button-1>", self.start_move)
         self.root.bind("<B1-Motion>", self.do_move)
-        self.root.bind("<Button-3>", lambda e: self.root.destroy())
 
         self.gpu_usage = 0.0
         self.gpu_temp = 0.0
@@ -40,12 +57,28 @@ class SystemMonitorOverlay:
         self.vram_total_gb = self.get_total_vram_gb()
         self.running = True
 
+        self.disks = {}
+        self.rows = {}
+
+        self.menu = tk.Menu(
+            self.root,
+            tearoff=0,
+            bg=BG_ALT,
+            fg=TEXT,
+            activebackground=BORDER,
+            activeforeground=TEXT,
+            bd=0,
+        )
+        self.menu.add_command(label="Sair", command=self.quit_app)
+        self.root.bind("<Button-3>", self.show_menu)
+
         self.setup_ui()
 
         if NVML_AVAILABLE:
             threading.Thread(target=self.poll_nvidia, daemon=True).start()
 
         self.update_ui()
+        self.root.after(DISK_RESCAN_MS, self.rescan_disks)
 
     def get_total_vram_gb(self):
         if NVML_AVAILABLE and NVML_HANDLE:
@@ -61,12 +94,30 @@ class SystemMonitorOverlay:
         except Exception:
             return 8.0
 
+    def get_local_disks(self):
+        """Retorna {mountpoint: rótulo} das unidades locais disponíveis."""
+        disks = {}
+        try:
+            partitions = psutil.disk_partitions(all=False)
+        except Exception:
+            return disks
+
+        for part in partitions:
+            if "cdrom" in part.opts or not part.fstype:
+                continue
+            try:
+                psutil.disk_usage(part.mountpoint)
+            except Exception:
+                continue
+            disks[part.mountpoint] = part.mountpoint.rstrip("\\/") or part.mountpoint
+        return disks
+
     def poll_nvidia(self):
         while self.running:
             try:
                 util = pynvml.nvmlDeviceGetUtilizationRates(NVML_HANDLE)
                 self.gpu_usage = float(util.gpu)
-                
+
                 mem_info = pynvml.nvmlDeviceGetMemoryInfo(NVML_HANDLE)
                 self.vram_used_gb = mem_info.used / (1024**3)
 
@@ -76,45 +127,87 @@ class SystemMonitorOverlay:
             time.sleep(1)
 
     def setup_ui(self):
-        frame = tk.Frame(self.root, bg="#18181b", highlightbackground="#3f3f46", highlightthickness=1, padx=12, pady=8)
-        frame.pack(fill="both", expand=True)
+        self.frame = tk.Frame(self.root, bg=BG, highlightbackground=BORDER, highlightthickness=1, padx=12, pady=8)
+        self.frame.pack(fill="both", expand=True)
 
-        self.bars = {}
-        metrics = [
-            ("CPU", "#38bdf8"),
-            ("RAM", "#a78bfa"),
-            ("GPU", "#34d399"),
-            ("VRAM", "#fb923c")
-        ]
+        for key, label, color in BASE_METRICS:
+            self.create_row(key, label, color)
 
-        for name, color in metrics:
-            row = tk.Frame(frame, bg="#18181b")
-            row.pack(fill="x", pady=2)
+        for mountpoint, label in self.get_local_disks().items():
+            self.add_disk_row(mountpoint, label)
 
-            lbl_name = tk.Label(row, text=name, font=("Segoe UI", 8, "bold"), fg="#a1a1aa", bg="#18181b", width=5, anchor="w")
-            lbl_name.pack(side="left")
+        self.resize_window()
 
-            lbl_val = tk.Label(row, text="0%", font=("Segoe UI", 8, "bold"), fg="#f4f4f5", bg="#18181b", anchor="e")
-            lbl_val.pack(side="right")
+    def create_row(self, key, label, color):
+        row = tk.Frame(self.frame, bg=BG)
+        row.pack(fill="x", pady=2)
 
-            canvas = tk.Canvas(row, height=5, bg="#27272a", highlightthickness=0)
-            canvas.pack(side="left", fill="x", expand=True, padx=(4, 6))
-            bar = canvas.create_rectangle(0, 0, 0, 5, fill=color, width=0)
+        tk.Label(row, text=label, font=("Segoe UI", 8, "bold"), fg=TEXT_MUTED, bg=BG, width=5, anchor="w").pack(side="left")
 
-            self.bars[name] = (canvas, bar, lbl_val)
+        value = tk.Label(row, text="0%", font=("Segoe UI", 8, "bold"), fg=TEXT, bg=BG, anchor="e")
+        value.pack(side="right")
 
-    def update_bar(self, name, pct, text_override=None):
-        canvas, bar, lbl_val = self.bars[name]
+        canvas = tk.Canvas(row, height=5, bg=BG_ALT, highlightthickness=0)
+        canvas.pack(side="left", fill="x", expand=True, padx=(4, 6))
+        bar = canvas.create_rectangle(0, 0, 0, 5, fill=color, width=0)
+
+        self.rows[key] = {"frame": row, "canvas": canvas, "bar": bar, "value": value}
+
+    def add_disk_row(self, mountpoint, label):
+        key = f"DISK:{mountpoint}"
+        color = DISK_COLORS[len(self.disks) % len(DISK_COLORS)]
+        self.create_row(key, label, color)
+        self.disks[mountpoint] = {"key": key, "label": label, "color": color}
+
+    def remove_disk_row(self, mountpoint):
+        disk = self.disks.pop(mountpoint, None)
+        if not disk:
+            return
+        row = self.rows.pop(disk["key"], None)
+        if row:
+            row["frame"].destroy()
+
+    def rescan_disks(self):
+        """Reconhece unidades conectadas/removidas depois da abertura do app."""
+        found = self.get_local_disks()
+        changed = False
+
+        for mountpoint in list(self.disks):
+            if mountpoint not in found:
+                self.remove_disk_row(mountpoint)
+                changed = True
+
+        for mountpoint, label in found.items():
+            if mountpoint not in self.disks:
+                self.add_disk_row(mountpoint, label)
+                changed = True
+
+        if changed:
+            self.resize_window()
+
+        self.root.after(DISK_RESCAN_MS, self.rescan_disks)
+
+    def resize_window(self):
+        """Ajusta a altura da janela ao conteúdo (0, 1 ou vários discos)."""
+        self.root.update_idletasks()
+        height = self.root.winfo_reqheight()
+        x, y = self.window_pos
+        self.root.geometry(f"{WIDTH}x{height}+{x}+{y}")
+
+    def update_bar(self, key, pct, text=None):
+        row = self.rows.get(key)
+        if row is None:
+            return
         pct = max(0.0, min(100.0, pct))
-        width = canvas.winfo_width()
+        width = row["canvas"].winfo_width()
         if width <= 1:
             width = 100
-        canvas.coords(bar, 0, 0, (pct / 100.0) * width, 5)
-        lbl_val.config(text=text_override if text_override else f"{pct:.0f}%")
+        row["canvas"].coords(row["bar"], 0, 0, (pct / 100.0) * width, 5)
+        row["value"].config(text=text if text is not None else f"{pct:.0f}%")
 
     def update_ui(self):
         cpu_pct = psutil.cpu_percent(interval=None)
-        
+
         ram = psutil.virtual_memory()
         ram_pct = ram.percent
         ram_used_gb = ram.used / (1024**3)
@@ -132,7 +225,24 @@ class SystemMonitorOverlay:
         else:
             self.update_bar("VRAM", 0, f"{self.vram_used_gb:.1f} GB")
 
+        for mountpoint, disk in self.disks.items():
+            try:
+                usage = psutil.disk_usage(mountpoint)
+            except Exception:
+                continue
+            self.update_bar(disk["key"], usage.percent, f"{usage.percent:.0f}%")
+
         self.root.after(1000, self.update_ui)
+
+    def show_menu(self, event):
+        try:
+            self.menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            self.menu.grab_release()
+
+    def quit_app(self):
+        self.running = False
+        self.root.destroy()
 
     def start_move(self, event):
         self.x = event.x
@@ -141,7 +251,9 @@ class SystemMonitorOverlay:
     def do_move(self, event):
         x = self.root.winfo_x() + (event.x - self.x)
         y = self.root.winfo_y() + (event.y - self.y)
+        self.window_pos = (x, y)
         self.root.geometry(f"+{x}+{y}")
+
 
 if __name__ == "__main__":
     app = SystemMonitorOverlay()
