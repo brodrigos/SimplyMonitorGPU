@@ -118,6 +118,7 @@ jobs:
             dist/monitorGPU.exe
             installer/Output/SimplyMonitorGPU-Setup.exe
             docs/screenshot.png
+            docs/themes/*.png
 
       - name: Attach assets to release
         if: github.event_name == 'release'

@@ -53,6 +53,8 @@ Um serviço do Windows roda na **Sessão 0**, isolada, sem acesso à área de tr
 
 Clique com o botão direito → **Tema**. A escolha fica salva em `%APPDATA%\SimplyMonitorGPU\config.json`.
 
+![Os seis temas do SimplyMonitorGPU](docs/themes/overview.png)
+
 | Tema | Decoração |
 | --- | --- |
 | **Escuro** | Padrão: fundo quase preto, barras finas de 5 px e rótulos à esquerda. |
@@ -63,6 +65,18 @@ Clique com o botão direito → **Tema**. A escolha fica salva em `%APPDATA%\Sim
 | **Detalhado** | Fonte maior, barras de 6 px, mais espaçamento e sparkline. |
 
 O sparkline guarda os últimos 60 segundos de cada métrica. Os temas são definidos em [`themes.py`](themes.py); cada entrada é uma paleta + uma decoração, e adicionar um tema novo é acrescentar um item ao dicionário `THEMES`.
+
+### Galeria
+
+Capturas reais geradas por [`tools/capture_screenshot.py`](tools/capture_screenshot.py) no CI (Windows), com dados de exemplo:
+
+| Escuro | Neon | Vidro |
+| --- | --- | --- |
+| ![Escuro](docs/themes/escuro.png) | ![Neon](docs/themes/neon.png) | ![Vidro](docs/themes/vidro.png) |
+
+| Papel | Compacto | Detalhado |
+| --- | --- | --- |
+| ![Papel](docs/themes/papel.png) | ![Compacto](docs/themes/compacto.png) | ![Detalhado](docs/themes/detalhado.png) |
 
 ## Uso
 

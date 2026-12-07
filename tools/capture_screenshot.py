@@ -1,23 +1,70 @@
-"""Captura um screenshot real da janela do app (executa no Windows/CI)."""
+"""Captura screenshots reais dos temas do app (executa no Windows/CI).
+
+Gera ``docs/screenshot.png`` (tema padrão, usado no topo do README) e uma
+imagem por tema em ``docs/themes/<tema>.png``, além de uma folha de contato
+``docs/themes/overview.png``. Os dados são sintéticos e determinísticos para
+que as imagens mostrem barras, valores e sparkline preenchidos.
+"""
 
 import ctypes
+import math
 import os
 import sys
 import time
 from ctypes import wintypes
 
-from PIL import Image, ImageGrab
+from PIL import Image, ImageDraw, ImageFont, ImageGrab
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 import monitorGPU
-
-monitorGPU.SystemMonitorOverlay.get_total_vram_gb = lambda self: 8.0
+import themes
 
 GWL_EXSTYLE = -20
 WS_EX_LAYERED = 0x00080000
 GA_ROOT = 2
+
+# Janela pequena e sem aceleração: o PrintWindow captura o conteúdo real.
+CAPTURE_ORIGIN = (60, 60)
+SCALE = 2
+
+monitorGPU.SystemMonitorOverlay.get_total_vram_gb = lambda self: 8.0
+# Nada de PowerShell no runner: temperatura e VRAM são fixadas pelo demo.
+monitorGPU.SystemMonitorOverlay.poll_cpu_temp = lambda self: None
+monitorGPU.SystemMonitorOverlay.poll_vram_total = lambda self: None
+
+DEMO_DISKS = {"C:\\": "C:", "D:\\": "D:"}
+monitorGPU.SystemMonitorOverlay.get_local_disks = lambda self: dict(DEMO_DISKS)
+
+DISK_PERCENT = {"C:\\": 68.0, "D:\\": 41.0}
+
+
+class FakeUsage:
+    def __init__(self, percent):
+        self.percent = percent
+        self.used = int(percent / 100 * 512 * 1024**3)
+        self.total = 512 * 1024**3
+
+
+monitorGPU.psutil.disk_usage = lambda path: FakeUsage(DISK_PERCENT.get(path, 50.0))
+monitorGPU.psutil.cpu_percent = lambda interval=None: 44.0
+
+
+def series(length, base, amplitude, phase):
+    values = []
+    for index in range(length):
+        value = base + amplitude * math.sin(index / 6.5 + phase)
+        values.append(max(4.0, min(96.0, value)))
+    return values
+
+
+DEMO_BARS = {
+    "CPU": (series(60, 44, 22, 0.0), "44% · 57°C"),
+    "RAM": (series(60, 58, 5, 1.2), "11.8/32G"),
+    "GPU": (series(60, 52, 36, 2.0), "52% | 61°C"),
+    "VRAM": (series(60, 46, 9, 0.6), "6.2/8G"),
+}
 
 
 class BITMAPINFOHEADER(ctypes.Structure):
@@ -82,41 +129,139 @@ def looks_blank(image):
     return colors is None or max(max(rgb) for _, rgb in colors) < 40
 
 
-def main():
-    app = monitorGPU.SystemMonitorOverlay()
-
-    # Deixa a janela opaca e sem estilo layered para a captura funcionar.
+def capture(app, hwnd):
+    """Captura a janela com fundo opaco, caindo para ImageGrab se sair vazia."""
     app.root.attributes("-alpha", 1.0)
-    app.window_pos = (80, 80)
-    app.resize_window()
-
-    hwnd = app.root.winfo_id()
-    hwnd = ctypes.windll.user32.GetAncestor(hwnd, GA_ROOT) or hwnd
     exstyle = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
     ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, exstyle & ~WS_EX_LAYERED)
     app.root.update()
-
-    # Roda ~2 s de eventos para as métricas saírem do estado inicial.
-    for _ in range(40):
-        app.root.update()
-        time.sleep(0.05)
+    time.sleep(0.15)
+    app.root.update()
 
     image = print_window(hwnd)
     if looks_blank(image):
         left, top, width, height = window_rect(hwnd)
         image = ImageGrab.grab(bbox=(left, top, left + width, top + height), all_screens=True)
-
     if looks_blank(image):
         raise SystemExit("captura saiu em branco")
 
-    # 2x para ficar legível no README.
-    image = image.resize((image.width * 2, image.height * 2), Image.LANCZOS)
+    return image.resize((image.width * SCALE, image.height * SCALE), Image.LANCZOS)
 
-    out = os.path.join(ROOT, "docs", "screenshot.png")
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    image.save(out)
+
+def apply_demo_data(app):
+    """Preenche histórico e rótulos das métricas e dos discos."""
+    app.cpu_temp = 57.0
+    app.gpu_usage = 52.0
+    app.gpu_temp = 61.0
+    app.vram_used_gb = 6.2
+    app.vram_total_gb = 8.0
+
+    for key, (values, text) in DEMO_BARS.items():
+        row = app.rows.get(key)
+        if row is None:
+            continue
+        row["history"].clear()
+        for value in values:
+            row["history"].append(value)
+        row["pct"] = values[-1]
+        row["value"].config(text=text)
+        app.redraw_row(key)
+
+    for mountpoint, percent in DISK_PERCENT.items():
+        row = app.rows.get(f"DISK:{mountpoint}")
+        if row is None:
+            continue
+        values = series(60, percent, 9, 0.3 if mountpoint.startswith("C") else 2.6)
+        row["history"].clear()
+        for value in values:
+            row["history"].append(value)
+        row["pct"] = percent
+        row["value"].config(text=f"{percent:.0f}%")
+        app.redraw_row(f"DISK:{mountpoint}")
+
+
+def load_label_font(size=26):
+    for name in ("arial.ttf", "segoeui.ttf", "DejaVuSans.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def contact_sheet(images, labels, columns=3, padding=20, label_height=40):
+    """Monta uma grade com os temas, alinhados pelo topo."""
+    cell_width = max(image.width for image in images) + padding
+    cell_height = max(image.height for image in images) + padding + label_height
+    rows = (len(images) + columns - 1) // columns
+
+    sheet = Image.new(
+        "RGB",
+        (cell_width * columns + padding, cell_height * rows + padding),
+        "#0b0b0e",
+    )
+    draw = ImageDraw.Draw(sheet)
+    font = load_label_font()
+
+    for index, (image, label) in enumerate(zip(images, labels)):
+        column = index % columns
+        row = index // columns
+        x = padding + column * cell_width
+        y = padding + row * cell_height
+        draw.text((x, y), label, fill="#d4d4d8", font=font)
+        sheet.paste(image, (x, y + label_height))
+
+    return sheet
+
+
+def main():
+    app = monitorGPU.SystemMonitorOverlay(theme_key=themes.DEFAULT_THEME)
+    app.root.update()
+    app.window_pos = CAPTURE_ORIGIN
+    app.resize_window()
+    app.root.update()
+
+    hwnd = app.root.winfo_id()
+    hwnd = ctypes.windll.user32.GetAncestor(hwnd, GA_ROOT) or hwnd
+
+    themes_dir = os.path.join(ROOT, "docs", "themes")
+    os.makedirs(themes_dir, exist_ok=True)
+
+    captured = []
+    for key in themes.keys():
+        app.set_theme(key)
+        app.root.update()
+        app.window_pos = CAPTURE_ORIGIN
+        app.resize_window()
+        app.root.update()
+        apply_demo_data(app)
+        app.root.update_idletasks()
+        app.root.update()
+
+        image = capture(app, hwnd)
+        path = os.path.join(themes_dir, f"{key}.png")
+        image.save(path)
+        captured.append((key, image))
+        print(f"{themes.get(key).label}: {image.width}x{image.height} -> {path}")
+
+    overview = contact_sheet(
+        [image for _key, image in captured],
+        [themes.get(key).label for key, _image in captured],
+    )
+    overview_path = os.path.join(themes_dir, "overview.png")
+    overview.save(overview_path)
+    print(f"folha de contato: {overview.width}x{overview.height} -> {overview_path}")
+
+    # Screenshot do topo do README: tema padrão.
+    default_image = next(image for key, image in captured if key == themes.DEFAULT_THEME)
+    default_path = os.path.join(ROOT, "docs", "screenshot.png")
+    default_image.save(default_path)
+    print(f"screenshot do README: {default_image.width}x{default_image.height} -> {default_path}")
+
     app.quit_app()
-    print(f"screenshot salvo em {out} ({image.width}x{image.height})")
 
 
 if __name__ == "__main__":
