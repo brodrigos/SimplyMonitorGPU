@@ -1,4 +1,6 @@
+import os
 import subprocess
+import sys
 import threading
 import time
 import tkinter as tk
@@ -25,6 +27,11 @@ BASE_METRICS = [
 NVML_AVAILABLE = False
 NVML_HANDLE = None
 
+def asset_path(*parts):
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, *parts)
+
+
 try:
     import pynvml
 
@@ -44,6 +51,10 @@ class SystemMonitorOverlay:
         self.root.attributes("-topmost", True)
         self.root.attributes("-alpha", 0.88)
         self.root.configure(bg=BG)
+        try:
+            self.root.iconbitmap(asset_path("assets", "icon.ico"))
+        except Exception:
+            pass
 
         self.screen_w = self.root.winfo_screenwidth()
         self.window_pos = (self.screen_w - WIDTH - 20, 20)

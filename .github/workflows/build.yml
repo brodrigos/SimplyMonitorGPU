@@ -36,7 +36,7 @@ jobs:
         run: python tools/capture_screenshot.py
 
       - name: Build executable
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name monitorGPU monitorGPU.py
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name monitorGPU --icon assets/icon.ico --add-data "assets/icon.ico;assets" monitorGPU.py
 
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y

@@ -73,9 +73,11 @@ Para reproduzir localmente no Windows:
 
 ```powershell
 python -m pip install -r requirements.txt pillow pyinstaller
+python tools/make_icon.py
 python tests/ui_smoke.py
 python tools/capture_screenshot.py
-pyinstaller --noconfirm --clean --onefile --windowed --name monitorGPU monitorGPU.py
+pyinstaller --noconfirm --clean --onefile --windowed --name monitorGPU `
+  --icon assets/icon.ico --add-data "assets/icon.ico;assets" monitorGPU.py
 
 choco install innosetup -y
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\SimplyMonitorGPU.iss
@@ -91,8 +93,11 @@ Arquivos gerados:
 ```
 monitorGPU.py                     App (Tkinter + psutil + NVML)
 requirements.txt                  Dependências de execução/build
+assets/icon.ico                   Ícone do app (executável, instalador e atalhos)
+assets/icon.png                   Versão PNG do ícone
 installer/SimplyMonitorGPU.iss    Script do instalador (Inno Setup)
 tests/ui_smoke.py                 Teste de UI: 0, 1 e 3 discos + rescan
+tools/make_icon.py                Gera o ícone (tema escuro + barras do app)
 tools/capture_screenshot.py       Captura real da janela para o README
 .github/workflows/build.yml       CI: teste, screenshot, exe, instalador e release
 docs/screenshot.png               Screenshot usado neste README
