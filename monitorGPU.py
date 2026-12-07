@@ -1,31 +1,39 @@
+"""SimplyMonitorGPU - overlay flutuante de CPU, RAM, GPU, VRAM e discos."""
+
+import ctypes
+import json
 import os
-import subprocess
 import sys
 import threading
 import time
 import tkinter as tk
+import urllib.request
+import webbrowser
+from collections import deque
+from tkinter import messagebox
 
 import psutil
 
-BG = "#18181b"
-BG_ALT = "#27272a"
-BORDER = "#3f3f46"
-TEXT = "#f4f4f5"
-TEXT_MUTED = "#a1a1aa"
+import settings
+import system_info
+import themes
+import version
 
-WIDTH = 230
+FONT = "Segoe UI"
 DISK_RESCAN_MS = 5000
-DISK_COLORS = ["#f472b6", "#fbbf24", "#22d3ee", "#c084fc", "#4ade80"]
-BASE_METRICS = [
-    ("CPU", "CPU", "#38bdf8"),
-    ("RAM", "RAM", "#a78bfa"),
-    ("GPU", "GPU", "#34d399"),
-    ("VRAM", "VRAM", "#fb923c"),
-]
+UPDATE_INTERVAL_MS = 1000
+HISTORY_LEN = 60
+CPU_TEMP_INTERVAL_S = 15
+MUTEX_NAME = "Local\\SimplyMonitorGPU-single-instance"
+RELEASES_API = "https://api.github.com/repos/brodrigos/SimplyMonitorGPU/releases/latest"
+
+BASE_METRICS = [(key, key) for key in themes.METRIC_KEYS]
 
 # Inicialização segura da NVML da NVIDIA
 NVML_AVAILABLE = False
 NVML_HANDLE = None
+_MUTEX_HANDLE = None
+
 
 def asset_path(*parts):
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -42,131 +50,332 @@ except Exception:
     NVML_AVAILABLE = False
 
 
-class SystemMonitorOverlay:
-    def __init__(self):
-        self.root = tk.Tk()
-        self.root.title("SysMonitor Pro")
+def enable_dpi_awareness():
+    """Declara consciência de DPI antes de criar o Tk.
 
+    Sem isso o Windows estica a janela em telas com 125%/150% de escala e o
+    texto do overlay sai borrado.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # PER_MONITOR_AWARE
+        return
+    except Exception:
+        pass
+    try:
+        ctypes.windll.user32.SetProcessDpiAware(); return
+    except Exception:
+        pass
+
+
+def single_instance_guard():
+    """``False`` quando o app já está aberto em outra instância (Windows)."""
+    global _MUTEX_HANDLE
+    if sys.platform != "win32":
+        return True
+
+    try:
+        kernel32 = ctypes.windll.kernel32
+        _MUTEX_HANDLE = kernel32.CreateMutexW(None, False, MUTEX_NAME)
+        if not _MUTEX_HANDLE:
+            return True
+        if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            return False
+    except Exception:
+        return True
+    return True
+
+
+def _message_box(text, title, flags=0x40):
+    try:
+        ctypes.windll.user32.MessageBoxW(None, text, title, flags)
+    except Exception:
+        print(f"{title}: {text}")
+
+
+class SystemMonitorOverlay:
+    def __init__(self, config_path=None, theme_key=None, enable_tray=False):
+        enable_dpi_awareness()
+
+        self.config_path = config_path
+        self.config = settings.load(config_path)
+        self.theme = themes.get(theme_key or self.config.get("theme"))
+        self.running = True
+        self.cpu_temp = None
+        self.gpu_usage = 0.0
+        self.gpu_temp = 0.0
+        self.vram_used_gb = 0.0
+        self.tray = None
+
+        self.root = tk.Tk()
+        self._configure_scale()
+        self.width = self.px(self.theme.width)
+        self.window_pos = system_info.default_position(
+            self.width, self._screen_bounds()
+        )
+        self.theme_var = tk.StringVar(master=self.root, value=self.theme.key)
+
+        # 0.0 = total desconhecido: a VRAM aparece só como "X.X GB".
+        self.vram_total_gb = 0.0
+
+        self.disks = {}
+        self.rows = {}
+
+        self._setup_window()
+        self.setup_ui()
+        self.restore_position()
+
+        if enable_tray:
+            self.tray = self.start_tray()
+        self.build_menu()
+
+        if NVML_AVAILABLE:
+            self.vram_total_gb = self._nvml_total_vram_gb()
+            threading.Thread(target=self.poll_nvidia, daemon=True, name="nvml").start()
+        else:
+            # A sondagem sem NVML chama o PowerShell: não bloqueia a abertura.
+            threading.Thread(target=self.poll_vram_total, daemon=True, name="vram").start()
+        threading.Thread(target=self.poll_cpu_temp, daemon=True, name="cpu-temp").start()
+
+        self.update_ui()
+        self.root.after(DISK_RESCAN_MS, self.rescan_disks)
+
+    # --- janela -----------------------------------------------------------
+
+    def _configure_scale(self):
+        try:
+            dpi = self.root.winfo_fpixels("1i")
+        except tk.TclError:
+            dpi = 96.0
+        self.ui_scale = max(1.0, dpi / 96.0)
+        try:
+            self.root.tk.call("tk", "scaling", dpi / 72.0)
+        except tk.TclError:
+            pass
+
+    def px(self, value):
+        return max(1, int(round(value * self.ui_scale)))
+
+    @property
+    def font_size(self):
+        return max(6, int(round(self.theme.font_size * self.ui_scale)))
+
+    def _screen_bounds(self):
+        return system_info.virtual_screen_bounds(
+            self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        )
+
+    def _setup_window(self):
+        theme = self.theme
+        self.root.title(version.APP_NAME)
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
-        self.root.attributes("-alpha", 0.88)
-        self.root.configure(bg=BG)
+        try:
+            self.root.attributes("-alpha", theme.alpha)
+        except tk.TclError:
+            pass
+        self.root.configure(bg=theme.bg)
         try:
             self.root.iconbitmap(asset_path("assets", "icon.ico"))
         except Exception:
             pass
 
-        self.screen_w = self.root.winfo_screenwidth()
-        self.window_pos = (self.screen_w - WIDTH - 20, 20)
-
         self.root.bind("<Button-1>", self.start_move)
         self.root.bind("<B1-Motion>", self.do_move)
+        self.root.bind("<ButtonRelease-1>", self.end_move)
 
-        self.gpu_usage = 0.0
-        self.gpu_temp = 0.0
-        self.vram_used_gb = 0.0
-        self.vram_total_gb = self.get_total_vram_gb()
-        self.running = True
+    def restore_position(self):
+        """Retoma a última posição, sempre dentro dos monitores atuais."""
+        x = self.config.get("x")
+        y = self.config.get("y")
+        if x is None or y is None:
+            x, y = system_info.default_position(self.width, self._screen_bounds())
+        self.window_pos = system_info.clamp_position(
+            x, y, self.width, self.root.winfo_reqheight(), self._screen_bounds()
+        )
+        self.resize_window()
 
-        self.disks = {}
-        self.rows = {}
+    def resize_window(self):
+        """Ajusta largura/altura ao tema e ao número de discos."""
+        self.root.update_idletasks()
+        height = max(1, self.root.winfo_reqheight())
+        x, y = system_info.clamp_position(
+            self.window_pos[0], self.window_pos[1], self.width, height, self._screen_bounds()
+        )
+        self.window_pos = (x, y)
+        self.root.geometry(f"{self.width}x{height}+{x}+{y}")
 
-        self.menu = tk.Menu(
-            self.root,
+    def save_state(self):
+        settings.save(
+            self.config_path,
+            theme=self.theme.key,
+            x=int(self.window_pos[0]),
+            y=int(self.window_pos[1]),
+        )
+
+    # --- menu -------------------------------------------------------------
+
+    def build_menu(self):
+        theme = self.theme
+        options = dict(
             tearoff=0,
-            bg=BG_ALT,
-            fg=TEXT,
-            activebackground=BORDER,
-            activeforeground=TEXT,
+            bg=theme.bg_alt,
+            fg=theme.text,
+            activebackground=theme.border,
+            activeforeground=theme.text,
             bd=0,
         )
+        self.menu = tk.Menu(self.root, **options)
+        self.theme_var.set(theme.key)
+
+        if self.tray is not None:
+            self.menu.add_command(label="Ocultar", command=self.hide_window)
+            self.menu.add_separator()
+
+        self.theme_menu = tk.Menu(self.menu, **options)
+        for key in themes.keys():
+            self.theme_menu.add_radiobutton(
+                label=themes.get(key).label,
+                variable=self.theme_var,
+                value=key,
+                command=lambda chosen=key: self.set_theme(chosen),
+            )
+        self.menu.add_cascade(label="Tema", menu=self.theme_menu)
+        self.menu.add_separator()
+        self.menu.add_command(label="Verificar atualizações", command=self.check_for_update)
+        self.menu.add_command(label="Sobre", command=self.about)
+        self.menu.add_separator()
         self.menu.add_command(label="Sair", command=self.quit_app)
+
         self.root.bind("<Button-3>", self.show_menu)
 
-        self.setup_ui()
-
-        if NVML_AVAILABLE:
-            threading.Thread(target=self.poll_nvidia, daemon=True).start()
-
-        self.update_ui()
-        self.root.after(DISK_RESCAN_MS, self.rescan_disks)
-
-    def get_total_vram_gb(self):
-        if NVML_AVAILABLE and NVML_HANDLE:
-            try:
-                mem_info = pynvml.nvmlDeviceGetMemoryInfo(NVML_HANDLE)
-                return mem_info.total / (1024**3)
-            except Exception:
-                pass
+    def show_menu(self, event):
         try:
-            cmd = 'powershell -NoProfile -Command "(Get-CimInstance Win32_VideoController | Measure-Object -Property AdapterRAM -Maximum).Maximum"'
-            out = subprocess.check_output(cmd, shell=True, creationflags=subprocess.CREATE_NO_WINDOW).decode().strip()
-            return int(out) / (1024**3)
-        except Exception:
-            return 8.0
+            self.menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            self.menu.grab_release()
 
-    def get_local_disks(self):
-        """Retorna {mountpoint: rótulo} das unidades locais disponíveis."""
-        disks = {}
+    def set_theme(self, key, persist=True):
+        theme = themes.get(key)
+        self.theme = theme
+        self.theme_var.set(theme.key)
+
+        self.root.configure(bg=theme.bg)
         try:
-            partitions = psutil.disk_partitions(all=False)
-        except Exception:
-            return disks
+            self.root.attributes("-alpha", theme.alpha)
+        except tk.TclError:
+            pass
+        self.frame.configure(
+            bg=theme.bg,
+            highlightbackground=theme.border,
+            highlightthickness=self.px(theme.border_width),
+            padx=self.px(theme.pad_x),
+            pady=self.px(theme.pad_y),
+        )
+        for menu in (self.menu, self.theme_menu):
+            menu.configure(
+                bg=theme.bg_alt,
+                fg=theme.text,
+                activebackground=theme.border,
+                activeforeground=theme.text,
+            )
 
-        for part in partitions:
-            if "cdrom" in part.opts or not part.fstype:
-                continue
-            try:
-                psutil.disk_usage(part.mountpoint)
-            except Exception:
-                continue
-            disks[part.mountpoint] = part.mountpoint.rstrip("\\/") or part.mountpoint
-        return disks
+        self.width = self.px(theme.width)
+        self.populate_rows()
+        self.resize_window()
+        if persist:
+            self.save_state()
 
-    def poll_nvidia(self):
-        while self.running:
-            try:
-                util = pynvml.nvmlDeviceGetUtilizationRates(NVML_HANDLE)
-                self.gpu_usage = float(util.gpu)
-
-                mem_info = pynvml.nvmlDeviceGetMemoryInfo(NVML_HANDLE)
-                self.vram_used_gb = mem_info.used / (1024**3)
-
-                self.gpu_temp = float(pynvml.nvmlDeviceGetTemperature(NVML_HANDLE, pynvml.NVML_TEMPERATURE_GPU))
-            except Exception:
-                pass
-            time.sleep(1)
+    # --- construção da interface -----------------------------------------
 
     def setup_ui(self):
-        self.frame = tk.Frame(self.root, bg=BG, highlightbackground=BORDER, highlightthickness=1, padx=12, pady=8)
+        theme = self.theme
+        self.frame = tk.Frame(
+            self.root,
+            bg=theme.bg,
+            highlightbackground=theme.border,
+            highlightthickness=self.px(theme.border_width),
+            padx=self.px(theme.pad_x),
+            pady=self.px(theme.pad_y),
+        )
         self.frame.pack(fill="both", expand=True)
+        self.populate_rows()
+        self.resize_window()
 
-        for key, label, color in BASE_METRICS:
-            self.create_row(key, label, color)
+    def populate_rows(self):
+        """(Re)cria as linhas conforme o tema atual."""
+        for child in self.frame.winfo_children():
+            child.destroy()
+        self.rows.clear()
+        self.disks.clear()
+
+        for key in themes.METRIC_KEYS:
+            self.create_row(key, key, self.theme.accent(key))
 
         for mountpoint, label in self.get_local_disks().items():
             self.add_disk_row(mountpoint, label)
 
-        self.resize_window()
-
     def create_row(self, key, label, color):
-        row = tk.Frame(self.frame, bg=BG)
-        row.pack(fill="x", pady=2)
+        theme = self.theme
+        row = tk.Frame(self.frame, bg=theme.bg)
+        row.pack(fill="x", pady=(0, self.px(theme.row_gap)))
 
-        tk.Label(row, text=label, font=("Segoe UI", 8, "bold"), fg=TEXT_MUTED, bg=BG, width=5, anchor="w").pack(side="left")
+        if theme.show_labels:
+            tk.Label(
+                row,
+                text=label,
+                font=(FONT, self.font_size, "bold"),
+                fg=theme.muted,
+                bg=theme.bg,
+                width=5,
+                anchor="w",
+            ).pack(side="left")
 
-        value = tk.Label(row, text="0%", font=("Segoe UI", 8, "bold"), fg=TEXT, bg=BG, anchor="e")
+        value = tk.Label(
+            row,
+            text="0%",
+            font=(FONT, self.font_size, "bold"),
+            fg=theme.text,
+            bg=theme.bg,
+            anchor="e",
+        )
         value.pack(side="right")
 
-        canvas = tk.Canvas(row, height=5, bg=BG_ALT, highlightthickness=0)
-        canvas.pack(side="left", fill="x", expand=True, padx=(4, 6))
-        bar = canvas.create_rectangle(0, 0, 0, 5, fill=color, width=0)
+        bar_height = self.px(theme.bar_height)
+        spark_height = self.px(14) if theme.sparkline else 0
+        canvas = tk.Canvas(
+            row,
+            height=bar_height + spark_height,
+            bg=theme.bg,
+            highlightthickness=0,
+            bd=0,
+        )
+        canvas.pack(side="left", fill="x", expand=True, padx=(self.px(4), self.px(6)))
 
-        self.rows[key] = {"frame": row, "canvas": canvas, "bar": bar, "value": value}
+        track = canvas.create_rectangle(0, 0, 0, 1, fill=theme.bg_alt, width=0)
+        bar = canvas.create_rectangle(0, 0, 0, 1, fill=color, width=0)
+        spark = None
+        if theme.sparkline:
+            spark = canvas.create_line(0, 0, 0, 0, fill=color, width=1, smooth=True)
+
+        self.rows[key] = {
+            "canvas": canvas,
+            "track": track,
+            "bar": bar,
+            "spark": spark,
+            "value": value,
+            "bar_height": bar_height,
+            "spark_height": spark_height,
+            "history": deque(maxlen=HISTORY_LEN),
+            "pct": 0.0,
+            "color": color,
+        }
+        canvas.bind("<Configure>", lambda event, row_key=key: self.redraw_row(row_key))
 
     def add_disk_row(self, mountpoint, label):
         key = f"DISK:{mountpoint}"
-        color = DISK_COLORS[len(self.disks) % len(DISK_COLORS)]
+        color = self.theme.disk_color(len(self.disks))
         self.create_row(key, label, color)
         self.disks[mountpoint] = {"key": key, "label": label, "color": color}
 
@@ -176,7 +385,7 @@ class SystemMonitorOverlay:
             return
         row = self.rows.pop(disk["key"], None)
         if row:
-            row["frame"].destroy()
+            row["canvas"].master.destroy()
 
     def rescan_disks(self):
         """Reconhece unidades conectadas/removidas depois da abertura do app."""
@@ -196,37 +405,136 @@ class SystemMonitorOverlay:
         if changed:
             self.resize_window()
 
-        self.root.after(DISK_RESCAN_MS, self.rescan_disks)
+        if self.running:
+            self.root.after(DISK_RESCAN_MS, self.rescan_disks)
 
-    def resize_window(self):
-        """Ajusta a altura da janela ao conteúdo (0, 1 ou vários discos)."""
-        self.root.update_idletasks()
-        height = self.root.winfo_reqheight()
-        x, y = self.window_pos
-        self.root.geometry(f"{WIDTH}x{height}+{x}+{y}")
+    # --- métricas ---------------------------------------------------------
+
+    def _nvml_total_vram_gb(self):
+        try:
+            return pynvml.nvmlDeviceGetMemoryInfo(NVML_HANDLE).total / (1024 ** 3)
+        except Exception:
+            return 0.0
+
+    def get_total_vram_gb(self):
+        """Total de VRAM, ou ``0.0`` quando não há como medir."""
+        if NVML_AVAILABLE and NVML_HANDLE:
+            total = self._nvml_total_vram_gb()
+            if total > 0:
+                return total
+
+        total = system_info.read_gpu_memory_gb()
+        return total if total else 0.0
+
+    def poll_vram_total(self):
+        """Busca o total real de VRAM (AMD/Intel) sem travar a interface."""
+        total = system_info.read_gpu_memory_gb()
+        if total:
+            self.vram_total_gb = total
+
+    def get_local_disks(self):
+        """Retorna {mountpoint: rótulo} das unidades locais disponíveis."""
+        try:
+            partitions = psutil.disk_partitions(all=False)
+        except Exception:
+            return {}
+        return system_info.local_disks(partitions, lambda path: psutil.disk_usage(path))
+
+    def poll_nvidia(self):
+        while self.running:
+            try:
+                util = pynvml.nvmlDeviceGetUtilizationRates(NVML_HANDLE)
+                self.gpu_usage = float(util.gpu)
+
+                mem_info = pynvml.nvmlDeviceGetMemoryInfo(NVML_HANDLE)
+                self.vram_used_gb = mem_info.used / (1024 ** 3)
+
+                self.gpu_temp = float(
+                    pynvml.nvmlDeviceGetTemperature(NVML_HANDLE, pynvml.NVML_TEMPERATURE_GPU)
+                )
+            except Exception:
+                pass
+            time.sleep(1)
+
+    def poll_cpu_temp(self):
+        """Temperatura de CPU é opcional: sem sensor, desiste após 3 tentativas."""
+        failures = 0
+        while self.running:
+            value = system_info.read_cpu_temperature()
+            if value is None:
+                failures += 1
+                if failures >= 3:
+                    self.cpu_temp = None
+                    return
+            else:
+                failures = 0
+                self.cpu_temp = value
+            time.sleep(CPU_TEMP_INTERVAL_S)
+
+    def redraw_row(self, key):
+        row = self.rows.get(key)
+        if row is None:
+            return
+
+        canvas = row["canvas"]
+        width = canvas.winfo_width()
+        if width <= 1:
+            width = self.px(120)
+        height = canvas.winfo_height()
+        if height <= 1:
+            height = row["bar_height"] + row["spark_height"]
+
+        bar_height = row["bar_height"]
+        top = height - bar_height
+        canvas.coords(row["track"], 0, top, width, height)
+        canvas.coords(row["bar"], 0, top, (row["pct"] / 100.0) * width, height)
+
+        if row["spark"] is not None:
+            history = list(row["history"])
+            if len(history) >= 2:
+                bottom = max(2, top - self.px(2))
+                usable = max(1, bottom - self.px(1))
+                span = max(1, width)
+                offset = HISTORY_LEN - len(history)
+                points = []
+                for index, value in enumerate(history):
+                    x = ((offset + index) / (HISTORY_LEN - 1)) * span
+                    y = bottom - (max(0.0, min(100.0, value)) / 100.0) * usable
+                    points.extend((x, y))
+                canvas.coords(row["spark"], *points)
+            else:
+                canvas.coords(row["spark"], 0, 0, 0, 0)
 
     def update_bar(self, key, pct, text=None):
         row = self.rows.get(key)
         if row is None:
             return
         pct = max(0.0, min(100.0, pct))
-        width = row["canvas"].winfo_width()
-        if width <= 1:
-            width = 100
-        row["canvas"].coords(row["bar"], 0, 0, (pct / 100.0) * width, 5)
-        row["value"].config(text=text if text is not None else f"{pct:.0f}%")
+        row["pct"] = pct
+        row["history"].append(pct)
+        if text is not None:
+            row["value"].config(text=text)
+        self.redraw_row(key)
 
     def update_ui(self):
         cpu_pct = psutil.cpu_percent(interval=None)
 
         ram = psutil.virtual_memory()
         ram_pct = ram.percent
-        ram_used_gb = ram.used / (1024**3)
-        ram_total_gb = ram.total / (1024**3)
+        ram_used_gb = ram.used / (1024 ** 3)
+        ram_total_gb = ram.total / (1024 ** 3)
 
-        gpu_text = f"{self.gpu_usage:.0f}% | {self.gpu_temp:.0f}°C" if self.gpu_temp > 0 else f"{self.gpu_usage:.0f}%"
+        cpu_text = f"{cpu_pct:.0f}%"
+        if self.cpu_temp:
+            cpu_text = f"{cpu_text} · {self.cpu_temp:.0f}°C"
 
-        self.update_bar("CPU", cpu_pct, f"{cpu_pct:.0f}%")
+        gpu_text = (
+            f"{self.gpu_usage:.0f}% | {self.gpu_temp:.0f}°C"
+            if self.gpu_temp > 0
+            else f"{self.gpu_usage:.0f}%"
+        )
+
+        self.update_bar("CPU", cpu_pct, cpu_text)
         self.update_bar("RAM", ram_pct, f"{ram_used_gb:.1f}/{ram_total_gb:.0f}G")
         self.update_bar("GPU", self.gpu_usage, gpu_text)
 
@@ -234,6 +542,7 @@ class SystemMonitorOverlay:
             vram_pct = (self.vram_used_gb / self.vram_total_gb) * 100
             self.update_bar("VRAM", vram_pct, f"{self.vram_used_gb:.1f}/{self.vram_total_gb:.0f}G")
         else:
+            # Sem total confiável não há porcentagem: mostra só o usado.
             self.update_bar("VRAM", 0, f"{self.vram_used_gb:.1f} GB")
 
         for mountpoint, disk in self.disks.items():
@@ -243,29 +552,142 @@ class SystemMonitorOverlay:
                 continue
             self.update_bar(disk["key"], usage.percent, f"{usage.percent:.0f}%")
 
-        self.root.after(1000, self.update_ui)
+        if self.running:
+            self.root.after(UPDATE_INTERVAL_MS, self.update_ui)
 
-    def show_menu(self, event):
+    # --- ações ------------------------------------------------------------
+
+    def hide_window(self):
+        if self.tray is None:
+            return  # sem bandeja não haveria como reabrir
+        self.root.withdraw()
+
+    def show_window(self):
+        self.root.deiconify()
+        self.root.attributes("-topmost", True)
+        self.root.lift()
+        self.resize_window()
+
+    def start_tray(self):
         try:
-            self.menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            self.menu.grab_release()
+            import pystray
+            from PIL import Image
+        except Exception:
+            return None
+
+        try:
+            image = Image.open(asset_path("assets", "icon.png"))
+        except Exception:
+            return None
+
+        menu = pystray.Menu(
+            pystray.MenuItem("Mostrar", lambda icon, item: self.root.after(0, self.show_window), default=True),
+            pystray.MenuItem("Ocultar", lambda icon, item: self.root.after(0, self.hide_window)),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Sair", lambda icon, item: self.root.after(0, self.quit_app)),
+        )
+        try:
+            icon = pystray.Icon(
+                "SimplyMonitorGPU", image, f"{version.APP_NAME} {version.__version__}", menu
+            )
+            threading.Thread(target=icon.run, daemon=True, name="tray").start()
+        except Exception:
+            return None
+        return icon
+
+    def check_for_update(self):
+        current = version.__version__
+
+        def worker():
+            message = None
+            newer = False
+            try:
+                request = urllib.request.Request(
+                    RELEASES_API,
+                    headers={"User-Agent": f"{version.APP_NAME}/{current}"},
+                )
+                with urllib.request.urlopen(request, timeout=8) as response:
+                    data = json.load(response)
+                latest = system_info.tag_version(data.get("tag_name") or "")
+                if not latest:
+                    raise ValueError("release sem tag")
+                newer = system_info.is_newer(latest, current)
+                if newer:
+                    message = (
+                        f"Nova versão disponível: {latest}\n"
+                        f"Você está na {current}.\n\n"
+                        f"Abrir a página de releases?"
+                    )
+                else:
+                    message = f"Você está na versão mais recente ({current})."
+            except Exception:
+                message = (
+                    "Não foi possível consultar o GitHub agora.\n"
+                    f"Você está na versão {current}."
+                )
+
+            def show(msg=message, can_open=newer):
+                if can_open and messagebox.askyesno("Verificar atualizações", msg, parent=self.root):
+                    webbrowser.open(version.REPO_URL + "/releases/latest")
+                else:
+                    messagebox.showinfo("Verificar atualizações", msg, parent=self.root)
+
+            try:
+                self.root.after(0, show)
+            except tk.TclError:
+                pass
+
+        threading.Thread(target=worker, daemon=True, name="update-check").start()
+
+    def about(self):
+        messagebox.showinfo(
+            "Sobre",
+            f"{version.APP_NAME} {version.__version__}\n\n"
+            "Overlay de CPU, RAM, GPU, VRAM e discos locais.\n"
+            f"{version.REPO_URL}",
+            parent=self.root,
+        )
 
     def quit_app(self):
         self.running = False
-        self.root.destroy()
+        self.save_state()
+        if self.tray is not None:
+            try:
+                self.tray.stop()
+            except Exception:
+                pass
+        try:
+            self.root.destroy()
+        except tk.TclError:
+            pass
 
     def start_move(self, event):
-        self.x = event.x
-        self.y = event.y
+        self._drag_origin = (event.x, event.y)
 
     def do_move(self, event):
-        x = self.root.winfo_x() + (event.x - self.x)
-        y = self.root.winfo_y() + (event.y - self.y)
+        x = self.root.winfo_x() + (event.x - self._drag_origin[0])
+        y = self.root.winfo_y() + (event.y - self._drag_origin[1])
         self.window_pos = (x, y)
         self.root.geometry(f"+{x}+{y}")
 
+    def end_move(self, event):
+        self.resize_window()
+        self.save_state()
+
+
+def main():
+    if not single_instance_guard():
+        _message_box(
+            "O SimplyMonitorGPU já está em execução.\n"
+            "Use o ícone na bandeja do sistema ou o overlay aberto.",
+            f"{version.APP_NAME} {version.__version__}",
+        )
+        return 0
+
+    app = SystemMonitorOverlay(enable_tray=True)
+    app.root.mainloop()
+    return 0
+
 
 if __name__ == "__main__":
-    app = SystemMonitorOverlay()
-    app.root.mainloop()
+    sys.exit(main())

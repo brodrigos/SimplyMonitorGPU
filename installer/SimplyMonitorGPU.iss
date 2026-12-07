@@ -1,6 +1,11 @@
 ; SimplyMonitorGPU - instalador do Windows
 #define AppName "SimplyMonitorGPU"
-#define AppVersion "1.0.2"
+; Fonte única da versão: version.py. O CI passa o valor em /DAppVersion=...
+; O fallback abaixo só existe para compilar localmente e é conferido pelo
+; tests/test_core.py, que falha se divergir de version.py.
+#ifndef AppVersion
+#  define AppVersion "1.0.3"
+#endif
 #define AppPublisher "brodrigos"
 #define AppExe "monitorGPU.exe"
 
@@ -22,7 +27,7 @@ WizardStyle=modern
 PrivilegesRequired=lowest
 SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
-VersionInfoVersion=1.0.2.0
+VersionInfoVersion={#AppVersion}.0
 
 [Languages]
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"

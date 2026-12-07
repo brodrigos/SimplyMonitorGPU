@@ -1,16 +1,18 @@
-"""Smoke test da interface: altura da janela e menu com 0, 1 e vários discos.
+"""Smoke test da interface: altura, temas, menu e persistência.
 
 Roda no Windows (CI) porque o Tkinter precisa de um display/desktop.
 """
 
 import os
 import sys
-import types
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 import monitorGPU
+import themes
+import version
 
 
 class FakeUsage:
@@ -21,31 +23,54 @@ class FakeUsage:
 
 monitorGPU.psutil.disk_usage = lambda path: FakeUsage()
 monitorGPU.SystemMonitorOverlay.get_total_vram_gb = lambda self: 8.0
+# Evita abrir PowerShell no runner durante o teste.
+monitorGPU.SystemMonitorOverlay.poll_cpu_temp = lambda self: None
+monitorGPU.SystemMonitorOverlay.poll_vram_total = lambda self: None
 
 fake_disks = {}
 monitorGPU.SystemMonitorOverlay.get_local_disks = lambda self: dict(fake_disks)
 
+CONFIG_DIR = tempfile.mkdtemp()
 
-def make_app(disks):
+
+def config_path(name="config.json"):
+    return os.path.join(CONFIG_DIR, name)
+
+
+def make_app(disks, **kwargs):
     fake_disks.clear()
     fake_disks.update(disks)
-    app = monitorGPU.SystemMonitorOverlay()
+    kwargs.setdefault("config_path", config_path())
+    app = monitorGPU.SystemMonitorOverlay(**kwargs)
     app.root.update()
     return app
+
+
+def menu_labels(app):
+    labels = []
+    for index in range(app.menu.index("end") + 1):
+        if app.menu.type(index) == "separator":
+            continue
+        labels.append(app.menu.entrycget(index, "label"))
+    return labels
 
 
 def main():
     heights = {}
 
-    # Zero, um e vários discos: janela cresce e o menu continua com "Sair".
+    # Zero, um e vários discos: janela cresce e o menu mantém as ações.
     for count in (0, 1, 3):
         disks = {f"{chr(ord('C') + i)}:\\": f"{chr(ord('C') + i)}:" for i in range(count)}
         app = make_app(disks)
 
         assert len(app.disks) == count, (count, app.disks)
         assert len(app.rows) == len(monitorGPU.BASE_METRICS) + count, (count, app.rows)
-        assert app.menu.entrycget(0, "label") == "Sair"
-        assert app.menu.index("end") == 0, "o menu deve ter apenas a opção Sair"
+        assert menu_labels(app) == ["Tema", "Verificar atualizações", "Sobre", "Sair"], menu_labels(app)
+        assert app.menu.entrycget(0, "label") == "Tema"
+        assert app.menu.index("end") is not None
+        assert app.menu.entrycget(app.menu.index("end"), "label") == "Sair"
+        assert app.theme_menu.index("end") == len(themes.keys()) - 1
+        assert app.root.title() == version.APP_NAME
 
         heights[count] = app.root.winfo_height()
         app.quit_app()
@@ -55,7 +80,7 @@ def main():
     # Unidade conectada depois da abertura é reconhecida no rescan.
     app = make_app({})
     height_before = app.root.winfo_height()
-    fake_disks["D:\\"] = "D:"
+    fake_disks["D:\\"] = "D"
     app.rescan_disks()
     app.root.update()
 
@@ -74,7 +99,40 @@ def main():
     assert len(app.rows) == len(monitorGPU.BASE_METRICS) + 1
     app.quit_app()
 
-    print(f"UI smoke test OK - alturas: {heights}")
+    # Todos os temas trocam sem perder linhas e mudam a decoração.
+    app = make_app({"C:\\": "C:", "D:\\": "D:"})
+    for key in themes.keys():
+        app.set_theme(key)
+        app.root.update()
+        expected = len(monitorGPU.BASE_METRICS) + 2
+        assert len(app.rows) == expected, (key, app.rows.keys())
+        assert app.theme.key == key
+        assert app.root.winfo_height() > 20, key
+        assert app.width == app.px(themes.get(key).width), key
+
+    assert app.theme_var.get() == themes.keys()[-1]
+    app.set_theme("escuro")
+    app.quit_app()
+
+    # Tema e posição ficam salvos no config.
+    path = config_path("persist.json")
+    app = make_app({"C:\\": "C:"}, config_path=path, theme_key="neon")
+    app.window_pos = (120, 90)
+    app.end_move(None)
+    saved = monitorGPU.settings.load(path)
+    assert saved["theme"] == "neon", saved
+    assert (saved["x"], saved["y"]) == (120, 90), saved
+    app.quit_app()
+
+    # Posição fora da tela é corrigida na abertura.
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write('{"theme": "papel", "x": 99999, "y": 99999}')
+    app = make_app({"C:\\": "C:"}, config_path=path)
+    assert app.window_pos[0] < 99999 and app.window_pos[1] < 99999, app.window_pos
+    assert app.theme.key == "papel"
+    app.quit_app()
+
+    print(f"UI smoke test OK - alturas: {heights}, temas: {len(themes.keys())}")
 
 
 if __name__ == "__main__":

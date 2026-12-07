@@ -6,19 +6,25 @@ Overlay flutuante e leve para Windows 10/11 que mostra, em tempo real, o uso de 
 
 ## Funcionalidades
 
-- **CPU** — porcentagem de uso total.
+- **CPU** — porcentagem de uso total e temperatura quando há sensor disponível.
 - **RAM** — porcentagem e memória usada/total.
 - **GPU** — uso e temperatura via NVML (NVIDIA).
 - **VRAM** — memória de vídeo usada/total.
 - **Discos locais** — uma linha por unidade (`C:`, `D:`, …) com barra e porcentagem de uso.
 - **Detecção dinâmica de discos** — o app reescaneia as unidades a cada 5 segundos, então HDs, SSDs e pendrives conectados depois da abertura aparecem (e são removidos ao desconectar) sem reiniciar.
+- **6 temas de decoração** — paleta, transparência, altura das barras, rótulos e mini-histórico (sparkline) de cada métrica.
 - **Overlay always-on-top** — sem barra de título; arraste com o botão esquerdo para reposicionar.
+- **Lembra tema e posição** — a janela reabre onde você deixou, sempre dentro dos monitores conectados.
+- **Ícone na bandeja** — dá para ocultar o overlay e continuar medindo; **Mostrar** traz de volta.
+- **Instância única** — abrir o executável de novo não cria um segundo overlay.
+- **Verificação de atualização** — item no menu que consulta a última release no GitHub.
 - **Fechar pelo menu** — clique com o botão direito e escolha **Sair**.
 
 ## Requisitos
 
 - Windows 10 ou 11 (64 bits).
-- Placa NVIDIA com driver instalado para as métricas de GPU/VRAM via NVML. Sem NVML o app continua funcionando: GPU fica em 0% e a VRAM total é estimada pelo Windows (WMI).
+- Placa NVIDIA com driver instalado para as métricas de GPU/VRAM via NVML. Sem NVML o app continua funcionando: o uso por GPU fica em 0% e o total de VRAM vem do registro do Windows (funciona também em AMD/Intel). Se nem isso estiver disponível, a VRAM aparece apenas como “X.X GB” usado.
+- Temperatura de CPU é opcional: exige [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) ou OpenHardwareMonitor rodando, que expõem os sensores via WMI.
 - Python 3.9+ somente se for rodar a partir do código-fonte.
 
 ## Instalação
@@ -37,18 +43,38 @@ O instalador é **por usuário** (não pede administrador) e oferece:
 - **Iniciar com o Windows** (marcado por padrão), via pasta Inicializar do usuário;
 - execução automática ao final da instalação.
 
-> O Windows SmartScreen pode avisar que o executável não é assinado. Isso é esperado em builds sem certificado de assinatura de código: use “Mais informações → Executar assim mesmo”.
+> O Windows SmartScreen pode avisar que o executável não é assinado. Isso é esperado em builds sem certificado de assinatura de código: use “Mais informações → Executar assim mesmo”. Veja [Assinatura de código](#assinatura-de-código) para o caminho de assinatura.
 
 ### Por que não um serviço do Windows?
 
 Um serviço do Windows roda na **Sessão 0**, isolada, sem acesso à área de trabalho do usuário. Um overlay gráfico iniciado como serviço ficaria invisível. Por isso o instalador registra a inicialização **no logon do usuário**, que é o equivalente funcional correto para um app de bandeja/overlay: ele abre junto com o Windows, sem exigir interação.
 
+## Temas de decoração
+
+Clique com o botão direito → **Tema**. A escolha fica salva em `%APPDATA%\SimplyMonitorGPU\config.json`.
+
+| Tema | Decoração |
+| --- | --- |
+| **Escuro** | Padrão: fundo quase preto, barras finas de 5 px e rótulos à esquerda. |
+| **Neon** | Fundo quase preto com acentos saturados, borda de 2 px, barras de 7 px e sparkline do histórico. |
+| **Vidro** | Painel azul-acinzentado translúcido (72% de opacidade), barras de 6 px e sparkline. |
+| **Papel** | Tema claro, alto contraste para ambientes iluminados. |
+| **Compacto** | Sem rótulos, barras de 9 px e janela mais estreita (190 px). |
+| **Detalhado** | Fonte maior, barras de 6 px, mais espaçamento e sparkline. |
+
+O sparkline guarda os últimos 60 segundos de cada métrica. Os temas são definidos em [`themes.py`](themes.py); cada entrada é uma paleta + uma decoração, e adicionar um tema novo é acrescentar um item ao dicionário `THEMES`.
+
 ## Uso
 
 1. Abra `monitorGPU.exe` (ou o atalho instalado).
 2. A janela aparece no canto superior direito, sobre os demais aplicativos.
-3. Arraste com o **botão esquerdo** para mover.
-4. Para encerrar, clique com o **botão direito** e escolha **Sair**.
+3. Arraste com o **botão esquerdo** para mover (a posição é lembrada).
+4. Clique com o **botão direito** para o menu:
+   - **Tema** — troca a decoração;
+   - **Verificar atualizações** — compara com a última release publicada;
+   - **Sobre** — versão instalada e repositório;
+   - **Sair** — encerra o app.
+5. Com o ícone na bandeja, **Ocultar** esconde o overlay sem parar as medições; use **Mostrar** na bandeja para trazê-lo de volta.
 
 Os discos aparecem logo abaixo de VRAM, um por linha. Se uma unidade for conectada ou removida com o app aberto, a lista se atualiza em até 5 segundos e a janela se redimensiona sozinha.
 
@@ -63,24 +89,34 @@ python monitorGPU.py
 
 O workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) roda no Windows e, a cada push em `main` ou release publicada, executa:
 
-1. teste de fumaça da interface com **0, 1 e 3 discos** (`tests/ui_smoke.py`), verificando altura da janela, linhas de disco e o menu **Sair**;
-2. captura real do screenshot (`tools/capture_screenshot.py`) em `docs/screenshot.png`;
-3. build do executável com PyInstaller;
-4. compilação do instalador com Inno Setup;
-5. upload dos artefatos e, em releases, anexo automático dos arquivos à release.
+1. conferência de versão: em release, a tag precisa ser `v` + `version.py`;
+2. testes de lógica pura (`tests/test_core.py`): unidades, posição da janela, comparação de versões, temas e preferências;
+3. teste de fumaça da interface com **0, 1 e 3 discos** e todos os temas (`tests/ui_smoke.py`);
+4. captura real do screenshot (`tools/capture_screenshot.py`) em `docs/screenshot.png`;
+5. geração do recurso de versão do executável (`tools/make_version_files.py`);
+6. build do executável com PyInstaller;
+7. compilação do instalador com Inno Setup, recebendo a mesma versão;
+8. verificação dos recursos de versão do `.exe` e do instalador — o build falha se algum não bater com a tag;
+9. upload dos artefatos e, em releases, anexo automático dos arquivos à release.
 
 Para reproduzir localmente no Windows:
 
 ```powershell
-python -m pip install -r requirements.txt pillow pyinstaller
+python -m pip install -r requirements.txt pyinstaller
 python tools/make_icon.py
+python -m unittest discover -s tests -p "test_*.py"
 python tests/ui_smoke.py
 python tools/capture_screenshot.py
+python tools/make_version_files.py
 pyinstaller --noconfirm --clean --onefile --windowed --name monitorGPU `
-  --icon assets/icon.ico --add-data "assets/icon.ico;assets" monitorGPU.py
+  --icon assets/icon.ico --add-data "assets/icon.ico;assets" `
+  --add-data "assets/icon.png;assets" `
+  --version-file build/win_version_info.txt `
+  --hidden-import PIL.Image --collect-submodules pystray monitorGPU.py
 
 choco install innosetup -y
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\SimplyMonitorGPU.iss
+$version = python -c "import version; print(version.__version__)"
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" installer\SimplyMonitorGPU.iss
 ```
 
 Arquivos gerados:
@@ -88,26 +124,63 @@ Arquivos gerados:
 - `dist/monitorGPU.exe`
 - `installer/Output/SimplyMonitorGPU-Setup.exe`
 
+### Versão única
+
+`version.py` é a única fonte da versão. O CI lê esse arquivo, passa o valor ao Inno Setup (`/DAppVersion=`) e gera o recurso de versão do PyInstaller; a tag da release é comparada com ele, e os binários gerados são conferidos antes do upload. Foi assim que a divergência da v1.0.1 (instalador reportando 1.0.0) deixou de ser possível sem o build falhar.
+
+### Assinatura de código
+
+Sem certificado, o SmartScreen avisa na primeira execução. Para assinar, é preciso um certificado de assinatura de código (por exemplo, Azure Trusted Signing ou um certificado EV) e então:
+
+```powershell
+signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
+  /f certificado.pfx /p <senha> dist\monitorGPU.exe installer\Output\SimplyMonitorGPU-Setup.exe
+```
+
+A ordem correta é assinar o executável **antes** de compilar o instalador, e assinar o instalador depois. O certificado nunca deve entrar no repositório: use um segredo do repositório e o `signtool` no CI.
+
 ## Estrutura do projeto
 
 ```
-monitorGPU.py                     App (Tkinter + psutil + NVML)
+monitorGPU.py                     App (Tkinter + psutil + NVML + bandeja)
+version.py                        Fonte única da versão
+themes.py                         Temas de decoração (paleta + layout)
+settings.py                       Preferências: tema e posição da janela
+system_info.py                    Helpers puros: discos, posição, versão, VRAM, temperatura
 requirements.txt                  Dependências de execução/build
 assets/icon.ico                   Ícone do app (executável, instalador e atalhos)
-assets/icon.png                   Versão PNG do ícone
+assets/icon.png                   Versão PNG do ícone (usada na bandeja)
 installer/SimplyMonitorGPU.iss    Script do instalador (Inno Setup)
-tests/ui_smoke.py                 Teste de UI: 0, 1 e 3 discos + rescan
+tests/test_core.py                Testes de lógica pura e de consistência de versão
+tests/ui_smoke.py                 Teste de UI: 0, 1, 3 discos + temas + persistência
 tools/make_icon.py                Gera o ícone (tema escuro + barras do app)
+tools/make_version_files.py       Gera o recurso de versão do executável
 tools/capture_screenshot.py       Captura real da janela para o README
-.github/workflows/build.yml       CI: teste, screenshot, exe, instalador e release
+.github/workflows/build.yml       CI: testes, screenshot, exe, instalador e release
 docs/screenshot.png               Screenshot usado neste README
 ```
 
 ## Limitações
 
 - As métricas de GPU usam o **primeiro** dispositivo NVIDIA (`nvmlDeviceGetHandleByIndex(0)`).
+- Temperatura de CPU depende de LibreHardwareMonitor/OpenHardwareMonitor; sem eles a linha mostra apenas o uso.
 - A lista considera unidades locais retornadas pelo `psutil` (`all=False`); unidades de CD-ROM são ignoradas.
-- O app não possui tela de configuração; cores, tamanho e intervalo de atualização são definidos no código.
+- O app não possui tela de configuração; tema e posição são as únicas preferências, e o restante das cores/tamanhos está em `themes.py` e no código.
+
+## Licença
+
+[MIT](LICENSE) © 2026 brodrigos.
+
+## Release v1.0.3
+
+- **Temas de decoração**: Escuro, Neon, Vidro, Papel, Compacto e Detalhado, com sparkline de 60 s nas métricas.
+- Ícone na bandeja com **Ocultar/Mostrar**, menu **Tema**, **Verificar atualizações** e **Sobre** com a versão.
+- Tema e posição da janela são lembrados entre execuções, sempre dentro dos monitores atuais.
+- Instância única: abrir o executável de novo não cria um segundo overlay.
+- Consciência de DPI: sem texto borrado em telas com 125%/150% de escala.
+- VRAM em placas AMD/Intel: total lido do registro (`qwMemorySize`) em vez do `AdapterRAM` de 32 bits; sem medição confiável o app mostra só o usado, sem inventar porcentagem.
+- Temperatura de CPU exibida quando há LibreHardwareMonitor/OpenHardwareMonitor.
+- Executável portátil agora tem recurso de versão; tag, exe e instalador compartilham a mesma fonte (`version.py`) e o CI falha se divergirem.
 
 ## Release v1.0.2
 
