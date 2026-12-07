@@ -384,7 +384,20 @@ def build_parser():
     return parser
 
 
+def configure_stdio():
+    """Console do Windows pode estar em cp850 e não aceitar acentos."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):
+            pass
+
+
 def main(argv=None):
+    configure_stdio()
     args = build_parser().parse_args(argv)
 
     try:

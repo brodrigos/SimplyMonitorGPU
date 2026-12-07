@@ -162,17 +162,24 @@ class DryRunTests(unittest.TestCase):
         with open(self.version_path, "rb") as handle:
             self.before = hashlib.sha256(handle.read()).hexdigest()
 
-    def test_dry_run_keeps_files_untouched(self):
-        if shutil.which("git") is None:
-            self.skipTest("git não disponível")
-
-        completed = subprocess.run(
-            [sys.executable, os.path.join(ROOT, "tools", "release.py"), "--version", "9.9.9", "--dry-run"],
+    def run_script(self, *args):
+        # Sem isto, o console do Windows escreve em cp850 e o acento quebra.
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        return subprocess.run(
+            [sys.executable, os.path.join(ROOT, "tools", "release.py"), *args],
             cwd=ROOT,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             encoding="utf-8",
+            errors="replace",
+            env=env,
         )
+
+    def test_dry_run_keeps_files_untouched(self):
+        if shutil.which("git") is None:
+            self.skipTest("git não disponível")
+
+        completed = self.run_script("--version", "9.9.9", "--dry-run")
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn("dry-run", completed.stdout)
         self.assertIn("v9.9.9", completed.stdout)
@@ -181,15 +188,24 @@ class DryRunTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(handle.read()).hexdigest(), self.before)
 
     def test_bad_version_exits_with_error(self):
+        completed = self.run_script("--version", "1.0", "--dry-run")
+        self.assertEqual(completed.returncode, 1)
+        self.assertIn("versão inválida", completed.stderr)
+
+    def test_output_survives_a_legacy_console_encoding(self):
+        # Console em cp850 não suporta acentos; o script força utf-8.
+        env = dict(os.environ, PYTHONIOENCODING="cp850")
         completed = subprocess.run(
-            [sys.executable, os.path.join(ROOT, "tools", "release.py"), "--version", "1.0", "--dry-run"],
+            [sys.executable, os.path.join(ROOT, "tools", "release.py"), "--version", "9.9.9", "--dry-run"],
             cwd=ROOT,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             encoding="utf-8",
+            errors="replace",
+            env=env,
         )
-        self.assertEqual(completed.returncode, 1)
-        self.assertIn("versão inválida", completed.stderr)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("repositório", completed.stdout)
 
 
 if __name__ == "__main__":
