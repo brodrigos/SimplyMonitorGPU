@@ -98,8 +98,13 @@ jobs:
           foreach ($path in @("dist\monitorGPU.exe", "installer\Output\SimplyMonitorGPU-Setup.exe")) {
             $info = (Get-Item $path).VersionInfo
             Write-Host "$path -> FileVersion=$($info.FileVersion) ProductVersion=$($info.ProductVersion)"
-            if ($info.FileVersion -ne $expected) {
-              throw "$path reporta $($info.FileVersion), esperado $expected"
+            foreach ($field in @("FileVersion", "ProductVersion")) {
+              $parts = "$($info.$field)".Split(".")
+              while ($parts.Count -lt 4) { $parts += "0" }
+              $got = $parts -join "."
+              if ($got -ne $expected) {
+                throw "$path $field = $got, esperado $expected"
+              }
             }
           }
 

@@ -33,12 +33,12 @@ TEMPLATE = """VSVersionInfo(
         [
           StringStruct('CompanyName', 'brodrigos'),
           StringStruct('FileDescription', '{app_name}'),
-          StringStruct('FileVersion', '{version}'),
+          StringStruct('FileVersion', '{version4}'),
           StringStruct('InternalName', '{app_name}'),
           StringStruct('LegalCopyright', ''),
           StringStruct('OriginalFilename', 'monitorGPU.exe'),
           StringStruct('ProductName', '{app_name}'),
-          StringStruct('ProductVersion', '{version}'),
+          StringStruct('ProductVersion', '{version4}'),
         ],
       )
     ]),
@@ -62,6 +62,7 @@ def render(value=None, app_name=None):
     value = value or version.__version__
     return TEMPLATE.format(
         tuple4=file_version_tuple(value),
+        version4=".".join(str(part) for part in file_version_tuple(value)),
         app_name=app_name or version.APP_NAME,
         version=value,
     )

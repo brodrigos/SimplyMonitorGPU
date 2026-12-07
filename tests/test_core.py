@@ -220,7 +220,9 @@ class ReleaseConsistencyTests(unittest.TestCase):
     def test_version_file_generation(self):
         rendered = make_version_files.render()
         self.assertIn(str(version.VERSION_TUPLE), rendered)
-        self.assertIn(version.__version__, rendered)
+        four = ".".join(str(part) for part in make_version_files.file_version_tuple())
+        # PyInstaller e Inno Setup precisam reportar a mesma string (x.y.z.0).
+        self.assertEqual(rendered.count(f"'{four}'"), 2, rendered)
         self.assertIn("VSVersionInfo", rendered)
 
     def test_version_file_is_valid_python(self):
