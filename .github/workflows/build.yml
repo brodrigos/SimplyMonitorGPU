@@ -99,7 +99,8 @@ jobs:
           $expected = "$version.0"
           foreach ($path in @("dist\monitorGPU.exe", "installer\Output\SimplyMonitorGPU-Setup.exe")) {
             $info = (Get-Item $path).VersionInfo
-            $got = "$($info.FileVersion)"
+            # Inno Setup preenche a string com espacos a direita.
+            $got = "$($info.FileVersion)".Trim()
             Write-Host "$path -> FileVersion=$got ProductVersion=$($info.ProductVersion) esperado=$expected"
             if ($got -ne $expected) {
               Write-Host "::error::$path FileVersion=$got ProductVersion=$($info.ProductVersion) esperado=$expected"
