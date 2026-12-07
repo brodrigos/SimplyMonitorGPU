@@ -47,23 +47,44 @@ class FakeUsage:
         self.total = 512 * 1024**3
 
 
+class FakeMemory:
+    """RAM fixa e coerente com o texto "11.8/32G"."""
+
+    percent = 36.9
+    total = 32 * 1024**3
+    used = 11.8 * 1024**3
+    available = total - used
+
+
 monitorGPU.psutil.disk_usage = lambda path: FakeUsage(DISK_PERCENT.get(path, 50.0))
 monitorGPU.psutil.cpu_percent = lambda interval=None: 44.0
+# Sem isso, o tick real do app regrava a RAM com os valores da máquina do runner.
+monitorGPU.psutil.virtual_memory = lambda: FakeMemory()
+
+CPU_PERCENT = 44.0
+GPU_PERCENT = 52.0
+VRAM_USED_GB = 6.2
+VRAM_TOTAL_GB = 8.0
 
 
-def series(length, base, amplitude, phase):
+def series(length, amplitude, phase, end):
+    """Série que termina exatamente em ``end``, para barra e texto baterem."""
     values = []
     for index in range(length):
-        value = base + amplitude * math.sin(index / 6.5 + phase)
-        values.append(max(4.0, min(96.0, value)))
+        weight = index / (length - 1)
+        value = end + amplitude * math.sin(index / 6.5 + phase) * (1 - weight)
+        values.append(max(3.0, min(97.0, value)))
     return values
 
 
 DEMO_BARS = {
-    "CPU": (series(60, 44, 22, 0.0), "44% · 57°C"),
-    "RAM": (series(60, 58, 5, 1.2), "11.8/32G"),
-    "GPU": (series(60, 52, 36, 2.0), "52% | 61°C"),
-    "VRAM": (series(60, 46, 9, 0.6), "6.2/8G"),
+    "CPU": (series(60, 22, 0.0, CPU_PERCENT), f"{CPU_PERCENT:.0f}% · 57°C"),
+    "RAM": (series(60, 6, 1.2, FakeMemory.percent), "11.8/32G"),
+    "GPU": (series(60, 34, 2.0, GPU_PERCENT), f"{GPU_PERCENT:.0f}% | 61°C"),
+    "VRAM": (
+        series(60, 8, 0.6, VRAM_USED_GB / VRAM_TOTAL_GB * 100),
+        f"{VRAM_USED_GB:.1f}/{VRAM_TOTAL_GB:.0f}G",
+    ),
 }
 
 
@@ -149,35 +170,36 @@ def capture(app, hwnd):
 
 
 def apply_demo_data(app):
-    """Preenche histórico e rótulos das métricas e dos discos."""
+    """Preenche histórico e rótulos das métricas e dos discos.
+
+    Usa ``update_bar`` de propósito: o mesmo caminho do app real, então a
+    barra, o texto e o sparkline ficam coerentes entre si.
+    """
     app.cpu_temp = 57.0
-    app.gpu_usage = 52.0
+    app.gpu_usage = GPU_PERCENT
     app.gpu_temp = 61.0
-    app.vram_used_gb = 6.2
-    app.vram_total_gb = 8.0
+    app.vram_used_gb = VRAM_USED_GB
+    app.vram_total_gb = VRAM_TOTAL_GB
 
     for key, (values, text) in DEMO_BARS.items():
         row = app.rows.get(key)
         if row is None:
             continue
         row["history"].clear()
-        for value in values:
+        for value in values[:-1]:
             row["history"].append(value)
-        row["pct"] = values[-1]
-        row["value"].config(text=text)
-        app.redraw_row(key)
+        app.update_bar(key, values[-1], text)
 
     for mountpoint, percent in DISK_PERCENT.items():
-        row = app.rows.get(f"DISK:{mountpoint}")
-        if row is None:
+        key = f"DISK:{mountpoint}"
+        if key not in app.rows:
             continue
-        values = series(60, percent, 9, 0.3 if mountpoint.startswith("C") else 2.6)
+        row = app.rows[key]
         row["history"].clear()
-        for value in values:
+        values = series(60, 9, 0.3 if mountpoint.startswith("C") else 2.6, percent)
+        for value in values[:-1]:
             row["history"].append(value)
-        row["pct"] = percent
-        row["value"].config(text=f"{percent:.0f}%")
-        app.redraw_row(f"DISK:{mountpoint}")
+        app.update_bar(key, values[-1], f"{percent:.0f}%")
 
 
 def load_label_font(size=26):
