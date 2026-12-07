@@ -60,6 +60,10 @@ jobs:
           }
           $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $iscc) {
+            $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source }
+          }
+          if (-not $iscc) {
             Get-ChildItem $env:ProgramFiles, ${env:ProgramFiles(x86)} -Directory -ErrorAction SilentlyContinue |
               Select-Object -ExpandProperty FullName
             throw "ISCC.exe nao encontrado"

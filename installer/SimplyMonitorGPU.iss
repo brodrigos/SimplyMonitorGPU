@@ -1,4 +1,4 @@
-# SimplyMonitorGPU - instalador do Windows
+; SimplyMonitorGPU - instalador do Windows
 #define AppName "SimplyMonitorGPU"
 #define AppVersion "1.0.0"
 #define AppPublisher "brodrigos"
