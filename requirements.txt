@@ -1,2 +1,2 @@
 psutil>=5.9
-pynvml>=11.5
+nvidia-ml-py>=12
