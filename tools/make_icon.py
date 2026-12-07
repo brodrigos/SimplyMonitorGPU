@@ -1,6 +1,7 @@
 """Gera o ícone do SimplyMonitorGPU (tema escuro + barras do app)."""
 
 import os
+import tempfile
 
 from PIL import Image, ImageDraw
 
@@ -70,7 +71,7 @@ def main():
         preview.paste(thumb, (x, 20), thumb)
         preview.paste(thumb, (x, 170), thumb)
         x += dimension + 18
-    preview.save("/tmp/icon-preview.png")
+    preview.save(os.path.join(tempfile.gettempdir(), "icon-preview.png"))
 
     print(f"gerado {png_path} e {ico_path}")
 
