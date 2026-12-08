@@ -80,6 +80,20 @@ class VersionFileTests(unittest.TestCase):
             release.read_version_from_text("APP_NAME = 'x'\n")
 
 
+class InstallerFallbackTests(unittest.TestCase):
+    ISS = '#ifndef AppVersion\n#  define AppVersion "1.0.3"\n#endif\n'
+
+    def test_replaces_only_the_fallback(self):
+        result = release.replace_installer_fallback(self.ISS, "1.0.4")
+        self.assertIn('#  define AppVersion "1.0.4"', result)
+        self.assertIn("#endif", result)
+        self.assertNotIn("1.0.3", result)
+
+    def test_missing_line_fails(self):
+        with self.assertRaises(release.ReleaseError):
+            release.replace_installer_fallback("[Setup]\n", "1.0.4")
+
+
 class SlugTests(unittest.TestCase):
     def test_https_remote(self):
         self.assertEqual(
@@ -198,6 +212,14 @@ class DryRunTests(unittest.TestCase):
 
         with open(self.version_path, "rb") as handle:
             self.assertEqual(hashlib.sha256(handle.read()).hexdigest(), self.before)
+
+    def test_dry_run_accepts_the_current_version(self):
+        # Republicar depois de um CI quebrado: a tag ainda não existe.
+        with open(os.path.join(ROOT, "version.py"), encoding="utf-8") as handle:
+            current = release.read_version_from_text(handle.read())
+        completed = self.run_script("--version", current, "--dry-run")
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("seguirá o commit atual", completed.stdout)
 
     def test_bad_version_exits_with_error(self):
         completed = self.run_script("--version", "1.0", "--dry-run")

@@ -158,7 +158,7 @@ python tools/release.py --bump patch --dry-run    # só mostra o plano
 O que o script faz:
 
 1. exige branch `main` limpa, `gh` autenticado e a tag ainda inexistente;
-2. troca a linha `__version__` de `version.py` (e, com `--readme`, insere a seção de release no README);
+2. troca a linha `__version__` de `version.py` e o fallback `AppVersion` de `installer/SimplyMonitorGPU.iss` (e, com `--readme`, insere a seção de release no README);
 3. commita, faz push e cria a release apontando para o commit enviado;
 4. espera o workflow do evento `release` e mostra o passo que falhou, se houver;
 5. baixa os dois assets, compara o `sha256` com o digest da API e confere `FileVersion`/`ProductVersion` com a versão da tag.

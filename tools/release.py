@@ -28,6 +28,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERSION_FILE = os.path.join(ROOT, "version.py")
 README_FILE = os.path.join(ROOT, "README.md")
+INSTALLER_FILE = os.path.join(ROOT, "installer", "SimplyMonitorGPU.iss")
 DEFAULT_BRANCH = "main"
 DEFAULT_TIMEOUT = 900
 DEFAULT_INTERVAL = 10
@@ -79,6 +80,19 @@ def replace_version_line(text, version):
     pattern = re.compile(r"^__version__\s*=\s*.*$", re.MULTILINE)
     if not pattern.search(text):
         raise ReleaseError("version.py não tem uma linha __version__ = ...")
+    return pattern.sub(new_line, text, count=1)
+
+
+def replace_installer_fallback(text, version):
+    """Atualiza o fallback do ``.iss``, que só vale em build local.
+
+    ``tests/test_core.py`` exige que ele bata com ``version.py``; sem isso o
+    build falha logo depois de subir a versão.
+    """
+    new_line = f'#  define AppVersion "{validate_version(version)}"'
+    pattern = re.compile(r"^#\s*define\s+AppVersion\s+.*$", re.MULTILINE)
+    if not pattern.search(text):
+        raise ReleaseError("o instalador não tem uma linha '#  define AppVersion ...'")
     return pattern.sub(new_line, text, count=1)
 
 
@@ -284,6 +298,12 @@ def update_version_files(version, notes, sync_readme):
         write_file(VERSION_FILE, new_text)
         changed.append("version.py")
 
+    installer_text = read_file(INSTALLER_FILE)
+    new_installer = replace_installer_fallback(installer_text, version)
+    if new_installer != installer_text:
+        write_file(INSTALLER_FILE, new_installer)
+        changed.append(os.path.relpath(INSTALLER_FILE, ROOT))
+
     if sync_readme:
         readme = read_file(README_FILE)
         write_file(README_FILE, readme_with_section(readme, version, notes))
@@ -416,8 +436,10 @@ def main(argv=None):
 
         version = args.version or bump_version(current, args.bump)
         validate_version(version)
-        if version == current and not args.readme:
-            raise ReleaseError(f"version.py já está em {version}; nada a publicar")
+        # Versão igual à atual é permitida: serve para republicar depois de um
+        # CI quebrado. Se a tag já existir, check_preconditions recusa.
+        if version == current:
+            print(f"version.py já está em {version}; a tag {release_tag(version)} seguirá o commit atual")
 
         slug = repo_slug()
         tag = release_tag(version)
