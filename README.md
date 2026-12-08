@@ -10,7 +10,7 @@ Overlay flutuante e leve para Windows 10/11 que mostra, em tempo real, o uso de 
 - **RAM** — porcentagem e memória usada/total.
 - **GPU** — uso e temperatura via NVML (NVIDIA).
 - **VRAM** — memória de vídeo usada/total.
-- **Discos locais** — uma linha por unidade (`C:`, `D:`, …) com barra e porcentagem de uso.
+- **Discos locais** — uma linha por unidade (`C:`, `D:`, …) com barra, porcentagem de uso e capacidade total em GB/TB, colorida por faixa de ocupação.
 - **Detecção dinâmica de discos** — o app reescaneia as unidades a cada 5 segundos, então HDs, SSDs e pendrives conectados depois da abertura aparecem (e são removidos ao desconectar) sem reiniciar.
 - **6 temas de decoração** — paleta, transparência, altura das barras, rótulos e mini-histórico (sparkline) de cada métrica.
 - **Overlay always-on-top** — sem barra de título; arraste com o botão esquerdo para reposicionar.
@@ -33,8 +33,10 @@ Baixe na página de [releases](https://github.com/brodrigos/SimplyMonitorGPU/rel
 
 | Arquivo | Descrição |
 | --- | --- |
-| `SimplyMonitorGPU-Setup.exe` | Instalador (atalhos, desinstalador e opção de iniciar com o Windows). |
-| `monitorGPU.exe` | Executável portátil, sem instalação. |
+| `SimplyMonitorGPU-Setup-<versão>.exe` — ex.: `SimplyMonitorGPU-Setup-1.0.3.exe` | Instalador (atalhos, desinstalador e opção de iniciar com o Windows). |
+| `SimplyMonitorGPU-Portable-<versão>.exe` — ex.: `SimplyMonitorGPU-Portable-1.0.3.exe` | Executável portátil, sem instalação. |
+
+O nome dos arquivos anexados na release sempre traz a versão, então dá para guardar builds antigos na mesma pasta sem dúvida.
 
 O instalador é **por usuário** (não pede administrador) e oferece:
 
@@ -64,7 +66,7 @@ Clique com o botão direito → **Tema**. A escolha fica salva em `%APPDATA%\Sim
 | **Compacto** | Sem rótulos, barras de 9 px e janela mais estreita (190 px). |
 | **Detalhado** | Fonte maior, barras de 6 px, mais espaçamento e sparkline. |
 
-O sparkline guarda os últimos 60 segundos de cada métrica. Os temas são definidos em [`themes.py`](themes.py); cada entrada é uma paleta + uma decoração, e adicionar um tema novo é acrescentar um item ao dicionário `THEMES`.
+O sparkline guarda os últimos 60 segundos de cada métrica de CPU, RAM, GPU e VRAM — as linhas dos discos não usam sparkline, só a barra com a faixa de cor. Os temas são definidos em [`themes.py`](themes.py); cada entrada é uma paleta + uma decoração, e adicionar um tema novo é acrescentar um item ao dicionário `THEMES`.
 
 ### Galeria
 
@@ -80,17 +82,17 @@ Capturas reais geradas por [`tools/capture_screenshot.py`](tools/capture_screens
 
 ## Uso
 
-1. Abra `monitorGPU.exe` (ou o atalho instalado).
+1. Abra o executável (`SimplyMonitorGPU-Portable-<versão>.exe` ou o atalho instalado).
 2. A janela aparece no canto superior direito, sobre os demais aplicativos.
 3. Arraste com o **botão esquerdo** para mover (a posição é lembrada).
 4. Clique com o **botão direito** para o menu:
    - **Tema** — troca a decoração;
    - **Verificar atualizações** — compara com a última release publicada;
-   - **Sobre** — versão instalada e repositório;
+   - **Sobre** — versão instalada, autor (**by Brodrigos**) e repositório;
    - **Sair** — encerra o app.
 5. Com o ícone na bandeja, **Ocultar** esconde o overlay sem parar as medições; use **Mostrar** na bandeja para trazê-lo de volta.
 
-Os discos aparecem logo abaixo de VRAM, um por linha. Se uma unidade for conectada ou removida com o app aberto, a lista se atualiza em até 5 segundos e a janela se redimensiona sozinha.
+Os discos aparecem logo abaixo de VRAM, um por linha, mostrando a porcentagem, a capacidade total (em GB ou TB) e uma barra cuja cor indica a ocupação: **verde** abaixo de 50%, **amarelo** de 50% até 80% e **vermelho** acima de 80%. Se uma unidade for conectada ou removida com o app aberto, a lista se atualiza em até 5 segundos e a janela se redimensiona sozinha.
 
 ## Rodando a partir do código-fonte
 
@@ -135,8 +137,9 @@ $version = python -c "import version; print(version.__version__)"
 
 Arquivos gerados:
 
-- `dist/monitorGPU.exe`
-- `installer/Output/SimplyMonitorGPU-Setup.exe`
+- `dist/monitorGPU.exe` (executável base do instalador)
+- `dist/SimplyMonitorGPU-Portable-<versão>.exe` (cópia anexada à release)
+- `installer/Output/SimplyMonitorGPU-Setup-<versão>.exe`
 
 ### Versão única
 
@@ -168,7 +171,7 @@ Sem certificado, o SmartScreen avisa na primeira execução. Para assinar, é pr
 
 ```powershell
 signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
-  /f certificado.pfx /p <senha> dist\monitorGPU.exe installer\Output\SimplyMonitorGPU-Setup.exe
+  /f certificado.pfx /p <senha> dist\monitorGPU.exe installer\Output\SimplyMonitorGPU-Setup-<versão>.exe
 ```
 
 A ordem correta é assinar o executável **antes** de compilar o instalador, e assinar o instalador depois. O certificado nunca deve entrar no repositório: use um segredo do repositório e o `signtool` no CI.

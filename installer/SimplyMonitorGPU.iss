@@ -20,7 +20,8 @@ DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 OutputDir=Output
-OutputBaseFilename=SimplyMonitorGPU-Setup
+; Versão no nome do arquivo do release: SimplyMonitorGPU-Setup-1.0.3.exe
+OutputBaseFilename=SimplyMonitorGPU-Setup-{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

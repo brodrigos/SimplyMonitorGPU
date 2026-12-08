@@ -19,6 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 import monitorGPU
+import system_info
 import themes
 
 GWL_EXSTYLE = -20
@@ -190,16 +191,12 @@ def apply_demo_data(app):
             row["history"].append(value)
         app.update_bar(key, values[-1], text)
 
+    total = system_info.format_size(FakeUsage(0).total)
     for mountpoint, percent in DISK_PERCENT.items():
         key = f"DISK:{mountpoint}"
         if key not in app.rows:
             continue
-        row = app.rows[key]
-        row["history"].clear()
-        values = series(60, 9, 0.3 if mountpoint.startswith("C") else 2.6, percent)
-        for value in values[:-1]:
-            row["history"].append(value)
-        app.update_bar(key, values[-1], f"{percent:.0f}%")
+        app.update_bar(key, percent, f"{percent:.0f}% · {total}")
 
 
 def load_label_font(size=26):

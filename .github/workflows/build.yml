@@ -68,6 +68,13 @@ jobs:
           --collect-submodules pystray
           monitorGPU.py
 
+      - name: Copy portable executable with version in the name
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = (python -c "import version; print(version.__version__)").Trim()
+          Copy-Item "dist\monitorGPU.exe" "dist\SimplyMonitorGPU-Portable-$version.exe"
+
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
 
@@ -97,7 +104,12 @@ jobs:
           $ErrorActionPreference = "Stop"
           $version = (python -c "import version; print(version.__version__)").Trim()
           $expected = "$version.0"
-          foreach ($path in @("dist\monitorGPU.exe", "installer\Output\SimplyMonitorGPU-Setup.exe")) {
+          $paths = @(
+            "dist\monitorGPU.exe",
+            "dist\SimplyMonitorGPU-Portable-$version.exe",
+            "installer\Output\SimplyMonitorGPU-Setup-$version.exe"
+          )
+          foreach ($path in $paths) {
             $info = (Get-Item $path).VersionInfo
             # Inno Setup preenche a string com espacos a direita.
             $got = "$($info.FileVersion)".Trim()
@@ -118,7 +130,8 @@ jobs:
           if-no-files-found: warn
           path: |
             dist/monitorGPU.exe
-            installer/Output/SimplyMonitorGPU-Setup.exe
+            dist/SimplyMonitorGPU-Portable-*.exe
+            installer/Output/SimplyMonitorGPU-Setup-*.exe
             docs/screenshot.png
             docs/themes/*.png
 
@@ -128,7 +141,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $version = (python -c "import version; print(version.__version__)").Trim()
           gh release upload "${{ github.event.release.tag_name }}" `
-            "dist\monitorGPU.exe" `
-            "installer\Output\SimplyMonitorGPU-Setup.exe" `
+            "dist\SimplyMonitorGPU-Portable-$version.exe" `
+            "installer\Output\SimplyMonitorGPU-Setup-$version.exe" `
             --clobber

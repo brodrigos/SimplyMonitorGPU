@@ -316,8 +316,14 @@ class SystemMonitorOverlay:
         for mountpoint, label in self.get_local_disks().items():
             self.add_disk_row(mountpoint, label)
 
-    def create_row(self, key, label, color):
+    def create_row(self, key, label, color, sparkline=None, levels=False):
+        """Cria uma linha; ``levels`` pinta a barra pela faixa de uso (discos).
+
+        Os discos passam ``sparkline=False``: o mini-histórico é útil para
+        métricas instantâneas, não para a ocupação de uma unidade.
+        """
         theme = self.theme
+        show_spark = theme.sparkline if sparkline is None else sparkline
         row = tk.Frame(self.frame, bg=theme.bg)
         row.pack(fill="x", pady=(0, self.px(theme.row_gap)))
 
@@ -343,7 +349,7 @@ class SystemMonitorOverlay:
         value.pack(side="right")
 
         bar_height = self.px(theme.bar_height)
-        spark_height = self.px(14) if theme.sparkline else 0
+        spark_height = self.px(14) if show_spark else 0
         canvas = tk.Canvas(
             row,
             height=bar_height + spark_height,
@@ -356,7 +362,7 @@ class SystemMonitorOverlay:
         track = canvas.create_rectangle(0, 0, 0, 1, fill=theme.bg_alt, width=0)
         bar = canvas.create_rectangle(0, 0, 0, 1, fill=color, width=0)
         spark = None
-        if theme.sparkline:
+        if show_spark:
             spark = canvas.create_line(0, 0, 0, 0, fill=color, width=1, smooth=True)
 
         self.rows[key] = {
@@ -370,13 +376,14 @@ class SystemMonitorOverlay:
             "history": deque(maxlen=HISTORY_LEN),
             "pct": 0.0,
             "color": color,
+            "levels": levels,
         }
         canvas.bind("<Configure>", lambda event, row_key=key: self.redraw_row(row_key))
 
     def add_disk_row(self, mountpoint, label):
         key = f"DISK:{mountpoint}"
-        color = self.theme.disk_color(len(self.disks))
-        self.create_row(key, label, color)
+        color = self.theme.level_color(0)
+        self.create_row(key, label, color, sparkline=False, levels=True)
         self.disks[mountpoint] = {"key": key, "label": label, "color": color}
 
     def remove_disk_row(self, mountpoint):
@@ -514,6 +521,11 @@ class SystemMonitorOverlay:
         row["history"].append(pct)
         if text is not None:
             row["value"].config(text=text)
+        if row["levels"]:
+            color = self.theme.level_color(pct)
+            if color != row["color"]:
+                row["color"] = color
+                row["canvas"].itemconfig(row["bar"], fill=color)
         self.redraw_row(key)
 
     def update_ui(self):
@@ -550,7 +562,11 @@ class SystemMonitorOverlay:
                 usage = psutil.disk_usage(mountpoint)
             except Exception:
                 continue
-            self.update_bar(disk["key"], usage.percent, f"{usage.percent:.0f}%")
+            total = system_info.format_size(usage.total)
+            label = f"{usage.percent:.0f}%"
+            if total:
+                label = f"{label} · {total}"
+            self.update_bar(disk["key"], usage.percent, label)
 
         if self.running:
             self.root.after(UPDATE_INTERVAL_MS, self.update_ui)
@@ -642,7 +658,8 @@ class SystemMonitorOverlay:
     def about(self):
         messagebox.showinfo(
             "Sobre",
-            f"{version.APP_NAME} {version.__version__}\n\n"
+            f"{version.APP_NAME} {version.__version__}\n"
+            "by Brodrigos\n\n"
             "Overlay de CPU, RAM, GPU, VRAM e discos locais.\n"
             f"{version.REPO_URL}",
             parent=self.root,

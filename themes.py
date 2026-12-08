@@ -2,8 +2,10 @@
 
 Cada tema define a paleta, a transparência e também a decoração das linhas:
 altura e espaçamento das barras, exibição dos rótulos e o mini-histórico
-(sparkline) ao lado de cada métrica. Adicionar um tema é só acrescentar uma
-entrada em ``THEMES``.
+(sparkline) ao lado de cada métrica. As barras dos discos não têm sparkline e
+usam uma faixa de cor pelo uso: verde abaixo de 50%, amarelo até 80% e
+vermelho acima disso. Adicionar um tema é só acrescentar uma entrada em
+``THEMES``.
 """
 
 from dataclasses import dataclass, field
@@ -21,7 +23,8 @@ class Theme:
     text: str
     muted: str
     accents: dict = field(default_factory=dict)
-    disk_colors: tuple = ()
+    # (verde, amarelo, vermelho) para as faixas de uso dos discos.
+    level_colors: tuple = ("#22c55e", "#eab308", "#ef4444")
     alpha: float = 0.88
     border_width: int = 1
     bar_height: int = 5
@@ -36,10 +39,18 @@ class Theme:
     def accent(self, key):
         return self.accents.get(key, self.text)
 
-    def disk_color(self, index):
-        if not self.disk_colors:
-            return self.accent("CPU")
-        return self.disk_colors[index % len(self.disk_colors)]
+    def level_color(self, pct):
+        """Cor do uso: <50% verde, 50-80% amarelo, >80% vermelho."""
+        try:
+            value = float(pct)
+        except (TypeError, ValueError):
+            value = 0.0
+        green, yellow, red = self.level_colors
+        if value > 80:
+            return red
+        if value >= 50:
+            return yellow
+        return green
 
 
 THEMES = {
@@ -52,7 +63,6 @@ THEMES = {
         text="#f4f4f5",
         muted="#a1a1aa",
         accents={"CPU": "#38bdf8", "RAM": "#a78bfa", "GPU": "#34d399", "VRAM": "#fb923c"},
-        disk_colors=("#f472b6", "#fbbf24", "#22d3ee", "#c084fc", "#4ade80"),
         alpha=0.88,
     ),
     "neon": Theme(
@@ -64,7 +74,6 @@ THEMES = {
         text="#e0f2fe",
         muted="#7dd3fc",
         accents={"CPU": "#22d3ee", "RAM": "#a855f7", "GPU": "#39ff14", "VRAM": "#fb923c"},
-        disk_colors=("#f472b6", "#facc15", "#34d399", "#c084fc", "#38bdf8"),
         alpha=0.92,
         border_width=2,
         bar_height=7,
@@ -81,7 +90,6 @@ THEMES = {
         text="#f8fafc",
         muted="#cbd5e1",
         accents={"CPU": "#7dd3fc", "RAM": "#c4b5fd", "GPU": "#6ee7b7", "VRAM": "#fdba74"},
-        disk_colors=("#f9a8d4", "#fcd34d", "#67e8f9", "#d8b4fe", "#86efac"),
         alpha=0.72,
         bar_height=6,
         sparkline=True,
@@ -97,7 +105,8 @@ THEMES = {
         text="#18181b",
         muted="#52525b",
         accents={"CPU": "#0284c7", "RAM": "#7c3aed", "GPU": "#059669", "VRAM": "#ea580c"},
-        disk_colors=("#db2777", "#d97706", "#0891b2", "#9333ea", "#16a34a"),
+        # Fundo claro: a faixa precisa de tons mais escuros para contrastar.
+        level_colors=("#16a34a", "#ca8a04", "#dc2626"),
         alpha=0.97,
         width=235,
     ),
@@ -110,7 +119,6 @@ THEMES = {
         text="#f4f4f5",
         muted="#71717a",
         accents={"CPU": "#38bdf8", "RAM": "#a78bfa", "GPU": "#34d399", "VRAM": "#fb923c"},
-        disk_colors=("#f472b6", "#fbbf24", "#22d3ee", "#c084fc", "#4ade80"),
         alpha=0.95,
         bar_height=9,
         show_labels=False,
@@ -128,7 +136,6 @@ THEMES = {
         text="#fafaf9",
         muted="#a8a29e",
         accents={"CPU": "#60a5fa", "RAM": "#c084fc", "GPU": "#34d399", "VRAM": "#fb923c"},
-        disk_colors=("#f472b6", "#fbbf24", "#22d3ee", "#a78bfa", "#4ade80"),
         alpha=0.93,
         bar_height=6,
         sparkline=True,

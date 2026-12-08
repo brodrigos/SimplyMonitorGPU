@@ -99,6 +99,22 @@ def main():
     assert len(app.rows) == len(monitorGPU.BASE_METRICS) + 1
     app.quit_app()
 
+    # Disco: sem sparkline, total no texto e cor pela faixa de uso.
+    app = make_app({"C:\\": "C:"}, theme_key="neon")  # Neon tem sparkline
+    app.update_ui()
+    row = app.rows["DISK:C:\\"]
+    assert row["spark"] is None, "disco não deve ter sparkline"
+    assert row["value"].cget("text") == "42% · 100 GB", row["value"].cget("text")
+    level_colors = themes.get("neon").level_colors
+    assert row["color"] == level_colors[0], row["color"]
+    app.update_bar("DISK:C:\\", 50.0)
+    assert row["color"] == level_colors[1], row["color"]
+    app.update_bar("DISK:C:\\", 80.0)
+    assert row["color"] == level_colors[1], row["color"]
+    app.update_bar("DISK:C:\\", 81.0)
+    assert row["color"] == level_colors[2], row["color"]
+    app.quit_app()
+
     # Todos os temas trocam sem perder linhas e mudam a decoração.
     app = make_app({"C:\\": "C:", "D:\\": "D:"})
     for key in themes.keys():

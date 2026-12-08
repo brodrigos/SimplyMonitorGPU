@@ -104,6 +104,18 @@ class SlugTests(unittest.TestCase):
             release.parse_slug("https://gitlab.com/a/b.git")
 
 
+class AssetNameTests(unittest.TestCase):
+    def test_assets_carry_the_version(self):
+        self.assertEqual(
+            release.expected_assets("1.0.3"),
+            ("SimplyMonitorGPU-Setup-1.0.3.exe", "SimplyMonitorGPU-Portable-1.0.3.exe"),
+        )
+
+    def test_invalid_version_is_refused(self):
+        with self.assertRaises(release.ReleaseError):
+            release.expected_assets("v1.0.3")
+
+
 class EmbeddedVersionTests(unittest.TestCase):
     def test_inno_padding_is_trimmed(self):
         self.assertTrue(release.version_matches("1.0.3.0             ", "1.0.3"))

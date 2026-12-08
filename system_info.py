@@ -21,6 +21,24 @@ def display_label(mountpoint):
     return mountpoint.rstrip("\\/") or mountpoint
 
 
+def format_size(size_bytes):
+    """Tamanho legível em GB/TB: ``512110190592`` -> ``"477 GB"``."""
+    try:
+        value = float(size_bytes)
+    except (TypeError, ValueError):
+        return ""
+    if value <= 0:
+        return ""
+
+    gib = value / _BYTES_PER_GIB
+    if gib >= 1024:
+        tib = gib / 1024
+        return f"{tib:.1f} TB" if tib < 10 else f"{tib:.0f} TB"
+    if gib >= 100:
+        return f"{gib:.0f} GB"
+    return f"{gib:.1f} GB"
+
+
 def local_disks(partitions, usage_ok):
     """Monta ``{mountpoint: rótulo}`` a partir de ``psutil.disk_partitions()``.
 

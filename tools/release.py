@@ -31,7 +31,6 @@ README_FILE = os.path.join(ROOT, "README.md")
 DEFAULT_BRANCH = "main"
 DEFAULT_TIMEOUT = 900
 DEFAULT_INTERVAL = 10
-EXPECTED_ASSETS = ("SimplyMonitorGPU-Setup.exe", "monitorGPU.exe")
 
 VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 
@@ -63,6 +62,15 @@ def bump_version(current, part):
 
 def release_tag(version):
     return f"v{validate_version(version)}"
+
+
+def expected_assets(version):
+    """Nomes anexados na release: o arquivo precisa trazer a versão."""
+    validate_version(version)
+    return (
+        f"SimplyMonitorGPU-Setup-{version}.exe",
+        f"SimplyMonitorGPU-Portable-{version}.exe",
+    )
 
 
 def replace_version_line(text, version):
@@ -319,12 +327,13 @@ def explain_failure(slug, run_id):
 def verify_assets(slug, version, timeout, interval):
     """Baixa os assets anexados e confere hash e versão embutida."""
     tag = release_tag(version)
+    names = expected_assets(version)
     deadline = time.monotonic() + timeout
 
     while True:
         release = gh_api(f"repos/{slug}/releases/tags/{tag}")
         assets = {asset["name"]: asset for asset in (release or {}).get("assets", [])}
-        if all(name in assets for name in EXPECTED_ASSETS):
+        if all(name in assets for name in names):
             break
         if time.monotonic() > deadline:
             found = ", ".join(sorted(assets)) or "nenhum"
@@ -333,7 +342,7 @@ def verify_assets(slug, version, timeout, interval):
 
     problems = []
     with tempfile.TemporaryDirectory() as directory:
-        for name in EXPECTED_ASSETS:
+        for name in names:
             asset = assets[name]
             target = os.path.join(directory, name)
             run_cmd(["gh", "release", "download", tag, "--pattern", name, "--dir", directory, "--clobber"])

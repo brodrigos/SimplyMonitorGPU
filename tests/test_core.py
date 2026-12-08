@@ -55,6 +55,18 @@ class DiskTests(unittest.TestCase):
         self.assertEqual(system_info.display_label("/home"), "/home")
 
 
+class SizeFormatTests(unittest.TestCase):
+    def test_gigabytes_and_terabytes(self):
+        self.assertEqual(system_info.format_size(512 * 1024**3), "512 GB")
+        self.assertEqual(system_info.format_size(int(1.5 * 1024**4)), "1.5 TB")
+        self.assertEqual(system_info.format_size(2 * 1024**4), "2.0 TB")
+        self.assertEqual(system_info.format_size(120 * 1024**3), "120 GB")
+
+    def test_empty_values(self):
+        for value in (None, 0, -1, ""):
+            self.assertEqual(system_info.format_size(value), "")
+
+
 class PositionTests(unittest.TestCase):
     bounds = (0, 0, 1920, 1080)
 
@@ -134,7 +146,7 @@ class ThemeTests(unittest.TestCase):
             self.assertGreater(theme.width, 100, key)
             self.assertGreater(theme.bar_height, 0, key)
             self.assertGreaterEqual(theme.font_size, 6, key)
-            self.assertTrue(theme.disk_colors, key)
+            self.assertEqual(len(theme.level_colors), 3, key)
 
     def test_accents_cover_every_metric(self):
         for key in themes.keys():
@@ -152,10 +164,17 @@ class ThemeTests(unittest.TestCase):
         self.assertEqual(themes.get("nao-existe").key, themes.DEFAULT_THEME)
         self.assertEqual(themes.get(None).key, themes.DEFAULT_THEME)
 
-    def test_disk_color_cycles(self):
-        theme = themes.get("escuro")
-        colors = {theme.disk_color(index) for index in range(len(theme.disk_colors) * 2)}
-        self.assertEqual(len(colors), len(theme.disk_colors))
+    def test_disk_levels_are_green_yellow_red(self):
+        for key in themes.keys():
+            theme = themes.get(key)
+            green, yellow, red = theme.level_colors
+            self.assertEqual(theme.level_color(0), green, key)
+            self.assertEqual(theme.level_color(49.9), green, key)
+            self.assertEqual(theme.level_color(50), yellow, key)
+            self.assertEqual(theme.level_color(80), yellow, key)
+            self.assertEqual(theme.level_color(80.1), red, key)
+            self.assertEqual(theme.level_color(100), red, key)
+            self.assertEqual(len({green, yellow, red}), 3, key)
 
 
 class SettingsTests(unittest.TestCase):
@@ -210,6 +229,11 @@ class ReleaseConsistencyTests(unittest.TestCase):
         fallback = re.search(r'#\s*define AppVersion\s+"([^"]+)"', content)
         self.assertIsNotNone(fallback)
         self.assertEqual(fallback.group(1), version.__version__)
+
+    def test_installer_output_has_the_version_in_the_name(self):
+        with open(self.iss_path(), encoding="utf-8") as handle:
+            content = handle.read()
+        self.assertIn("OutputBaseFilename=SimplyMonitorGPU-Setup-{#AppVersion}", content)
 
     def test_installer_has_no_hardcoded_version_info(self):
         with open(self.iss_path(), encoding="utf-8") as handle:
