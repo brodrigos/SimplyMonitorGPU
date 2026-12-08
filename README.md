@@ -210,6 +210,13 @@ docs/screenshot.png               Screenshot usado neste README
 
 [MIT](LICENSE) © 2026 brodrigos.
 
+## Release v1.0.4
+
+- Discos mostram a capacidade total em GB/TB e a barra muda de cor: verde abaixo de 50%, amarelo de 50% a 80% e vermelho acima de 80%.
+- Linhas de disco não usam mais sparkline; o mini-histórico fica só em CPU, RAM, GPU e VRAM.
+- Menu **Sobre** passa a mostrar o autor: "by Brodrigos".
+- Anexos da release trazem a versão no nome: `SimplyMonitorGPU-Setup-1.0.4.exe` e `SimplyMonitorGPU-Portable-1.0.4.exe`.
+
 ## Release v1.0.3
 
 - **Temas de decoração**: Escuro, Neon, Vidro, Papel, Compacto e Detalhado, com sparkline de 60 s nas métricas.
