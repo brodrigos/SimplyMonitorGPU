@@ -263,6 +263,13 @@ docs/screenshot.png               Screenshot usado neste README
 
 [MIT](LICENSE) © 2026 brodrigos.
 
+## Release v1.0.5
+
+- **Versão Linux (CachyOS, Arch e Wayland)**: o overlay roda pelo XWayland, com GPU AMD/Intel pelo sysfs, VRAM por sysfs ou `nvidia-smi`, temperatura da CPU pelo `psutil` e discos filtrados (sem snap, containers, EFI e subvolumes repetidos).
+- Instalação por usuário no Linux: `packaging/linux/install.sh` cria atalho, entrada no menu e opção de iniciar com a sessão.
+- A release passa a trazer `SimplyMonitorGPU-Linux-<versão>` (arquivo único, sem instalação), gerado pelo CI Linux.
+- `tools/release.py` espera os dois workflows do evento `release` e confere os três assets.
+
 ## Release v1.0.4
 
 - Discos mostram a capacidade total em GB/TB e a barra muda de cor: verde abaixo de 50%, amarelo de 50% a 80% e vermelho acima de 80%.
