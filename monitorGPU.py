@@ -770,7 +770,18 @@ def main(argv=None):
         )
         return 0
 
-    app = SystemMonitorOverlay(enable_tray=True)
+    try:
+        app = SystemMonitorOverlay(enable_tray=True)
+    except tk.TclError as error:
+        # Wayland sem XWayland (ou sessão sem display) não abre o Tk.
+        print(
+            "Não foi possível abrir o overlay: o Tk precisa de uma sessão gráfica.",
+            "No Wayland o app roda pelo XWayland: instale xorg-xwayland.",
+            f"DISPLAY atual: {os.environ.get('DISPLAY') or 'vazio'}",
+            f"Detalhe: {error}",
+            sep="\n",
+        )
+        return 1
     app.root.mainloop()
     return 0
 
