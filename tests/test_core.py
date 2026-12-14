@@ -349,5 +349,43 @@ class ReleaseConsistencyTests(unittest.TestCase):
         compile(make_version_files.render(), "<version-file>", "exec")
 
 
+class MissingXLibraryTests(unittest.TestCase):
+    """O aviso precisa dizer a biblioteca que falta e o comando pacman."""
+
+    def message(self, error):
+        return system_info.missing_x_libraries_message(
+            error, "/home/u/SimplyMonitorGPU-Linux-1.0.5", "SimplyMonitorGPU", "1.0.5"
+        )
+
+    def test_finds_package_for_libxcb(self):
+        error = ImportError(
+            "libxcb.so.1: cannot open shared object file: No such file or directory"
+        )
+        self.assertEqual(system_info.missing_x_libraries(error), ["libxcb"])
+
+    def test_maps_several_libraries_without_repeating(self):
+        error = ImportError("libX11.so.6: missing, then libxcb.so.1: missing, libX11.so.6")
+        self.assertEqual(system_info.missing_x_libraries(error), ["libx11", "libxcb"])
+
+    def test_unknown_error_has_no_package(self):
+        self.assertEqual(system_info.missing_x_libraries(ImportError("boom")), [])
+
+    def test_message_points_to_the_missing_library_and_ldd(self):
+        text = self.message(ImportError("libxcb.so.1: cannot open shared object file"))
+        self.assertIn("sudo pacman -S libxcb\n", text)
+        self.assertIn('/home/u/SimplyMonitorGPU-Linux-1.0.5', text)
+        self.assertIn("grep \"not found\"", text)
+        self.assertIn("xorg-xwayland", text)
+        self.assertNotIn("Traceback", text)
+
+    def test_message_for_missing_tkinter_module(self):
+        text = self.message(ImportError("No module named 'tkinter'"))
+        self.assertIn("sudo pacman -S tk\n", text)
+
+    def test_message_for_unknown_library_lists_all_packages(self):
+        text = self.message(ImportError("libxpms.so.9: cannot open shared object file"))
+        self.assertIn(system_info.X_LIBRARIES_COMMAND, text)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -443,3 +443,74 @@ def is_installed_build(frozen=None):
     if frozen is None:
         frozen = getattr(sys, "frozen", False)
     return bool(frozen)
+
+
+# --- bibliotecas X do Tk ------------------------------------------------
+
+# O executável Linux é um arquivo só, mas o Tk é um cliente X11 e abre
+# libxcb/libX11 em tempo de execução. Nome da biblioteca -> pacote pacman.
+X_LIBRARY_PACKAGES = {
+    "libxcb": "libxcb",
+    "libx11": "libx11",
+    "libxext": "libxext",
+    "libxrender": "libxrender",
+    "libxft": "libxft",
+    "libxss": "libxss",
+    "libxau": "libxau",
+    "libxdmcp": "libxdmcp",
+    "libtcl": "tcl",
+    "libtk": "tk",
+}
+# Cobre o caso em que falta mais de uma biblioteca.
+X_LIBRARIES_COMMAND = "sudo pacman -S tk libxcb libx11 libxext libxrender libxft libxss"
+
+
+def missing_x_libraries(error):
+    """Pacotes pacman das bibliotecas citadas no erro do ``import tkinter``.
+
+    ``libxcb.so.1: cannot open shared object file`` -> ``["libxcb"]``. Devolve
+    lista vazia quando o erro não cita uma biblioteca conhecida.
+    """
+    packages = []
+    for name in re.findall(r"lib\w+\.so(?:\.\d+)*", str(error)):
+        package = X_LIBRARY_PACKAGES.get(name.split(".")[0].lower())
+        if package and package not in packages:
+            packages.append(package)
+    return packages
+
+
+def missing_x_libraries_message(error, binary, app_name, app_version):
+    """Aviso para o terminal quando o Tk não carrega por falta de lib do sistema."""
+    packages = missing_x_libraries(error)
+    lines = [f"{app_name} {app_version}", ""]
+    if packages:
+        lines.append(
+            "A janela não abriu: falta a biblioteca do sistema "
+            + ", ".join(packages)
+            + "."
+        )
+        lines.append("")
+        lines.append("Instale no CachyOS/Arch:")
+        lines.append(f"    sudo pacman -S {' '.join(packages)}")
+    elif "tkinter" in str(error):
+        lines.append("A janela não abriu: o Tk do Python não está instalado.")
+        lines.append("")
+        lines.append("Instale no CachyOS/Arch:")
+        lines.append("    sudo pacman -S tk")
+    else:
+        lines.append("A janela não abriu: o Tk não achou as bibliotecas X do sistema.")
+        lines.append("")
+        lines.append("Instale no CachyOS/Arch:")
+        lines.append(f"    {X_LIBRARIES_COMMAND}")
+    lines += [
+        "",
+        "Para resolver tudo de uma vez:",
+        f"    {X_LIBRARIES_COMMAND}",
+        "",
+        "Para ver o que falta na sua instalação:",
+        f'    ldd "{binary}" | grep "not found"',
+        "",
+        "No Wayland o app também precisa do XWayland:  sudo pacman -S xorg-xwayland",
+        f"Detalhe: {error}",
+    ]
+    return "\n".join(lines)

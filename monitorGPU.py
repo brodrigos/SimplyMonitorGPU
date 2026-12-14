@@ -7,12 +7,9 @@ import sys
 import tempfile
 import threading
 import time
-import tkinter as tk
 import urllib.request
 import webbrowser
 from collections import deque
-from tkinter import font as tkfont
-from tkinter import messagebox
 
 import psutil
 
@@ -20,6 +17,42 @@ import settings
 import system_info
 import themes
 import version
+
+
+def _missing_tk_message(error):
+    """Aviso com a biblioteca que falta e o comando pacman (ver system_info)."""
+    return system_info.missing_x_libraries_message(
+        error,
+        sys.executable or (sys.argv[0] if sys.argv else "monitorGPU"),
+        version.APP_NAME,
+        version.__version__,
+    )
+
+
+def _wants_version(argv):
+    """``True`` quando ``--version``/``-V`` foi pedido (não precisa de Tk)."""
+    if "--version" in argv or "-V" in argv:
+        print(f"{version.APP_NAME} {version.__version__}")
+        return True
+    return False
+
+
+# Antes do Tk: a versão do binário tem de responder mesmo sem as bibliotecas X.
+if _wants_version(sys.argv[1:]):
+    raise SystemExit(0)
+
+try:
+    import tkinter as tk
+    from tkinter import font as tkfont
+    from tkinter import messagebox
+except ImportError as error:
+    # O Tk carrega libxcb/libX11 do sistema: sem elas o import falha antes da
+    # janela existir, então o aviso vai para o terminal em vez de um diálogo.
+    try:
+        print(_missing_tk_message(error), file=sys.stderr)
+    except Exception:
+        pass
+    raise SystemExit(1) from None
 
 # Segoe UI não existe no Linux; _configure_scale escolhe a melhor instalada.
 FONT = "Segoe UI" if sys.platform == "win32" else "TkDefaultFont"
@@ -757,9 +790,8 @@ class SystemMonitorOverlay:
 
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
-    if "--version" in args or "-V" in args:
+    if _wants_version(args):
         # Permite conferir a versão do binário sem abrir o overlay.
-        print(f"{version.APP_NAME} {version.__version__}")
         return 0
 
     if not single_instance_guard():

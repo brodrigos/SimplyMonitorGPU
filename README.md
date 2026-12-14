@@ -87,7 +87,7 @@ sudo pacman -S tk libxcb libx11 libxext libxrender libxft libxss
 
 ### Se o binário não abrir
 
-O erro mais comum, ao rodar no terminal, é este:
+O executável novo já mostra a biblioteca que falta e o comando `pacman` pronto. Ao rodar pelo código-fonte, o erro do Python é este:
 
 ```
 ImportError: libxcb.so.1: cannot open shared object file: No such file or directory
