@@ -35,7 +35,7 @@ Baixe na página de [releases](https://github.com/brodrigos/SimplyMonitorGPU/rel
 | --- | --- |
 | `SimplyMonitorGPU-Setup-<versão>.exe` — ex.: `SimplyMonitorGPU-Setup-1.0.3.exe` | Instalador (atalhos, desinstalador e opção de iniciar com o Windows). |
 | `SimplyMonitorGPU-Portable-<versão>.exe` — ex.: `SimplyMonitorGPU-Portable-1.0.3.exe` | Executável portátil, sem instalação. |
-| `SimplyMonitorGPU-Linux-<versão>` — ex.: `SimplyMonitorGPU-Linux-1.0.4` | Executável único para Linux (x86-64), sem instalação. |
+| `SimplyMonitorGPU-Linux-<versão>` — ex.: `SimplyMonitorGPU-Linux-1.0.5` | Executável único para Linux (x86-64), sem instalação; usa as bibliotecas X do sistema. |
 
 O nome dos arquivos anexados na release sempre traz a versão, então dá para guardar builds antigos na mesma pasta sem dúvida.
 
@@ -79,7 +79,35 @@ O que vem de onde:
 - **Discos** — uma linha por unidade montada (`/`, `home`, `SSD`, …). Ficam de fora tmpfs, snap, containers, a partição EFI e subvolumes repetidos do mesmo disco.
 - **Bandeja** — opcional: sem GTK/AppIndicator o app abre sem ícone, e o menu continua no botão direito.
 
-A release também traz o executável `SimplyMonitorGPU-Linux-<versão>` (arquivo único, sem instalação), gerado pelo CI. Para rodar direto do código:
+A release também traz o executável `SimplyMonitorGPU-Linux-<versão>`, gerado pelo CI. Ele é um arquivo só, mas **não é estático**: o Tk usa as bibliotecas X do sistema (`libxcb`, `libX11`, `libXext`, `libXrender`, `libXft`, `libXss`). No CachyOS com KDE elas já vêm instaladas; num sistema mínimo, instale:
+
+```bash
+sudo pacman -S tk libxcb libx11 libxext libxrender libxft libxss
+```
+
+### Se o binário não abrir
+
+O erro mais comum, ao rodar no terminal, é este:
+
+```
+ImportError: libxcb.so.1: cannot open shared object file: No such file or directory
+```
+
+Isso é falta de biblioteca do sistema, não defeito do arquivo. Veja o que falta e instale:
+
+```bash
+ldd SimplyMonitorGPU-Linux-1.0.5 | grep "not found"
+sudo pacman -S tk libxcb libx11 libxext libxrender libxft libxss
+```
+
+Em sessão Wayland o Tk também precisa do XWayland e de um `DISPLAY`:
+
+```bash
+sudo pacman -S xorg-xwayland
+echo "$DISPLAY"   # vazio = sem XWayland; o app avisa isso ao abrir
+```
+
+Para rodar direto do código:
 
 ```bash
 python3 -m pip install -r requirements-linux.txt
@@ -257,7 +285,7 @@ docs/screenshot.png               Screenshot usado neste README
 - Temperatura de CPU depende de LibreHardwareMonitor/OpenHardwareMonitor; sem eles a linha mostra apenas o uso.
 - A lista considera unidades locais retornadas pelo `psutil` (`all=False`); unidades de CD-ROM são ignoradas.
 - O app não possui tela de configuração; tema e posição são as únicas preferências, e o restante das cores/tamanhos está em `themes.py` e no código.
-- No Linux é preciso XWayland: uma sessão Wayland sem XWayland não abre o Tk. A bandeja depende de GTK/AppIndicator.
+- No Linux é preciso XWayland e as bibliotecas X do sistema (`libxcb`, `libX11`, `libXext`, `libXrender`, `libXft`, `libXss`): o Tk não tem backend Wayland. A bandeja depende de GTK/AppIndicator.
 
 ## Licença
 
