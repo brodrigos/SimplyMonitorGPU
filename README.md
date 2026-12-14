@@ -35,6 +35,7 @@ Baixe na página de [releases](https://github.com/brodrigos/SimplyMonitorGPU/rel
 | --- | --- |
 | `SimplyMonitorGPU-Setup-<versão>.exe` — ex.: `SimplyMonitorGPU-Setup-1.0.3.exe` | Instalador (atalhos, desinstalador e opção de iniciar com o Windows). |
 | `SimplyMonitorGPU-Portable-<versão>.exe` — ex.: `SimplyMonitorGPU-Portable-1.0.3.exe` | Executável portátil, sem instalação. |
+| `SimplyMonitorGPU-Linux-<versão>` — ex.: `SimplyMonitorGPU-Linux-1.0.4` | Executável único para Linux (x86-64), sem instalação. |
 
 O nome dos arquivos anexados na release sempre traz a versão, então dá para guardar builds antigos na mesma pasta sem dúvida.
 
@@ -78,7 +79,7 @@ O que vem de onde:
 - **Discos** — uma linha por unidade montada (`/`, `home`, `SSD`, …). Ficam de fora tmpfs, snap, containers, a partição EFI e subvolumes repetidos do mesmo disco.
 - **Bandeja** — opcional: sem GTK/AppIndicator o app abre sem ícone, e o menu continua no botão direito.
 
-O CI também gera o executável `SimplyMonitorGPU-Linux-<versão>` (arquivo único, sem instalação) na aba **Actions**. Para rodar direto do código:
+A release também traz o executável `SimplyMonitorGPU-Linux-<versão>` (arquivo único, sem instalação), gerado pelo CI. Para rodar direto do código:
 
 ```bash
 python3 -m pip install -r requirements-linux.txt
@@ -146,7 +147,9 @@ Em qualquer sistema, `python monitorGPU.py --version` mostra a versão sem abrir
 
 ## Build
 
-O workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) roda no Windows e, a cada push em `main` ou release publicada, executa:
+Dois workflows rodam a cada push em `main` e a cada release publicada: [`.github/workflows/build.yml`](.github/workflows/build.yml) no Windows e [`.github/workflows/linux.yml`](.github/workflows/linux.yml) no Linux. Em release, os dois anexam seus arquivos à release.
+
+O workflow do Windows executa:
 
 1. conferência de versão: em release, a tag precisa ser `v` + `version.py`;
 2. testes de lógica pura (`tests/test_core.py`): unidades, posição da janela, comparação de versões, temas e preferências;
@@ -204,7 +207,8 @@ O que o script faz:
 2. troca a linha `__version__` de `version.py` e o fallback `AppVersion` de `installer/SimplyMonitorGPU.iss` (e, com `--readme`, insere a seção de release no README);
 3. commita, faz push e cria a release apontando para o commit enviado;
 4. espera o workflow do evento `release` e mostra o passo que falhou, se houver;
-5. baixa os dois assets, compara o `sha256` com o digest da API e confere `FileVersion`/`ProductVersion` com a versão da tag.
+5. espera os **dois** workflows do evento `release` (Windows e Linux) e falha se algum não rodar;
+6. baixa os três assets, compara o `sha256` com o digest da API e confere `FileVersion`/`ProductVersion` dos `.exe` com a versão da tag.
 
 Ele nunca força nada: se a tag já existir, se o CI falhar ou se algum binário reportar outra versão, o script para com erro em vez de reescrever histórico.
 
@@ -241,7 +245,7 @@ tools/capture_screenshot.py       Captura real da janela e dos temas para o READ
 packaging/linux/install.sh        Instalação por usuário no Linux (atalho, ícone e autostart)
 requirements-linux.txt            Dependências de execução no Linux
 .github/workflows/build.yml       CI Windows: testes, screenshot, exe, instalador e release
-.github/workflows/linux.yml       CI Linux: testes, smoke com Xvfb e binário único
+.github/workflows/linux.yml       CI Linux: testes, smoke com Xvfb, binário e anexo na release
 docs/screenshot.png               Screenshot usado neste README
 ```
 

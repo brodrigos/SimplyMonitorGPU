@@ -122,12 +122,51 @@ class AssetNameTests(unittest.TestCase):
     def test_assets_carry_the_version(self):
         self.assertEqual(
             release.expected_assets("1.0.3"),
-            ("SimplyMonitorGPU-Setup-1.0.3.exe", "SimplyMonitorGPU-Portable-1.0.3.exe"),
+            (
+                "SimplyMonitorGPU-Setup-1.0.3.exe",
+                "SimplyMonitorGPU-Portable-1.0.3.exe",
+                "SimplyMonitorGPU-Linux-1.0.3",
+            ),
         )
 
     def test_invalid_version_is_refused(self):
         with self.assertRaises(release.ReleaseError):
             release.expected_assets("v1.0.3")
+
+
+class WaitForRunsTests(unittest.TestCase):
+    """Dois workflows rodam no evento 'release'; os dois precisam terminar."""
+
+    WINDOWS = {"id": 1, "name": "Build Windows release", "status": "completed", "conclusion": "success"}
+    LINUX = {"id": 2, "name": "Build Linux release", "status": "completed", "conclusion": "success"}
+
+    def run_with(self, runs, timeout=1, interval=0):
+        original = release.gh_api
+        release.gh_api = lambda *args, **kwargs: {"workflow_runs": runs}
+        try:
+            return release.wait_for_runs("a/b", "sha", timeout, interval)
+        finally:
+            release.gh_api = original
+
+    def test_waits_for_both_workflows(self):
+        self.assertEqual(len(self.run_with([self.WINDOWS, self.LINUX])), 2)
+
+    def test_failed_run_is_returned_to_the_caller(self):
+        linux = dict(self.LINUX, conclusion="failure")
+        runs = self.run_with([self.WINDOWS, linux])
+        self.assertEqual([run["id"] for run in runs if run["conclusion"] != "success"], [2])
+
+    def test_missing_workflow_is_refused(self):
+        with self.assertRaises(release.ReleaseError):
+            self.run_with([self.WINDOWS])
+
+    def test_timeout_while_still_running(self):
+        running = [
+            dict(self.WINDOWS, status="in_progress", conclusion=None),
+            dict(self.LINUX, status="in_progress", conclusion=None),
+        ]
+        with self.assertRaises(release.ReleaseError):
+            self.run_with(running, timeout=0.05)
 
 
 class EmbeddedVersionTests(unittest.TestCase):

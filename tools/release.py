@@ -33,6 +33,9 @@ DEFAULT_BRANCH = "main"
 DEFAULT_TIMEOUT = 900
 DEFAULT_INTERVAL = 10
 
+# Workflows que rodam no evento 'release' e anexam assets à release.
+RELEASE_WORKFLOWS = ("Build Windows release", "Build Linux release")
+
 VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 
 
@@ -66,11 +69,12 @@ def release_tag(version):
 
 
 def expected_assets(version):
-    """Nomes anexados na release: o arquivo precisa trazer a versão."""
+    """Nomes anexados na release: cada arquivo precisa trazer a versão."""
     validate_version(version)
     return (
         f"SimplyMonitorGPU-Setup-{version}.exe",
         f"SimplyMonitorGPU-Portable-{version}.exe",
+        f"SimplyMonitorGPU-Linux-{version}",
     )
 
 
@@ -312,22 +316,35 @@ def update_version_files(version, notes, sync_readme):
     return current, changed
 
 
-def wait_for_run(slug, sha, timeout, interval):
-    """Espera o run do evento ``release`` para o commit e devolve o run."""
+def wait_for_runs(slug, sha, timeout, interval):
+    """Espera os runs do evento ``release`` para o commit.
+
+    Existem dois workflows (Windows e Linux) e cada um anexa seus assets, então
+    esperamos todos os runs do commit, não só o primeiro. Se algum workflow
+    esperado não aparecer, é erro: a release ficaria sem parte dos assets.
+    """
     deadline = time.monotonic() + timeout
-    seen = None
+    seen = {}
 
     while time.monotonic() < deadline:
-        data = gh_api(f"repos/{slug}/actions/runs?event=release&head_sha={sha}&per_page=5")
+        data = gh_api(f"repos/{slug}/actions/runs?event=release&head_sha={sha}&per_page=20")
         runs = (data or {}).get("workflow_runs") or []
-        if runs:
-            run = runs[0]
+        for run in runs:
             state = (run.get("status"), run.get("conclusion"))
-            if state != seen:
-                print(f"  CI: {run['status']} / {run.get('conclusion') or '...'} (run {run['id']})")
-                seen = state
-            if run.get("status") == "completed":
-                return run
+            if seen.get(run["id"]) != state:
+                print(
+                    f"  {run.get('name') or run['id']}: {run['status']} / "
+                    f"{run.get('conclusion') or '...'} (run {run['id']})"
+                )
+                seen[run["id"]] = state
+        if runs and all(run.get("status") == "completed" for run in runs):
+            names = {run.get("name") for run in runs}
+            missing = [name for name in RELEASE_WORKFLOWS if name not in names]
+            if missing:
+                raise ReleaseError(
+                    "workflow(s) sem run no evento 'release': " + ", ".join(missing)
+                )
+            return runs
         time.sleep(interval)
 
     raise ReleaseError(f"o CI não terminou em {timeout}s")
@@ -371,20 +388,24 @@ def verify_assets(slug, version, timeout, interval):
             expected = asset.get("digest") or ""
             digest_ok = (not expected) or expected == f"sha256:{digest}"
 
-            versions = read_pe_versions(target)
-            file_ok = version_matches(versions.get("FileVersion"), version)
-            product_ok = version_matches(versions.get("ProductVersion"), version)
-
-            print(
-                f"  {name}: {os.path.getsize(target)} B | FileVersion={versions.get('FileVersion')!r} "
-                f"ProductVersion={versions.get('ProductVersion')!r} | sha256 {'ok' if digest_ok else 'DIFERENTE'}"
-            )
+            if name.endswith(".exe"):
+                versions = read_pe_versions(target)
+                file_ok = version_matches(versions.get("FileVersion"), version)
+                product_ok = version_matches(versions.get("ProductVersion"), version)
+                print(
+                    f"  {name}: {os.path.getsize(target)} B | FileVersion={versions.get('FileVersion')!r} "
+                    f"ProductVersion={versions.get('ProductVersion')!r} | sha256 {'ok' if digest_ok else 'DIFERENTE'}"
+                )
+                if not file_ok:
+                    problems.append(f"{name}: FileVersion {versions.get('FileVersion')!r} != {version}.0")
+                if not product_ok:
+                    problems.append(f"{name}: ProductVersion {versions.get('ProductVersion')!r} != {version}.0")
+            else:
+                # Binário Linux (ELF) não tem recurso de versão; o CI confere
+                # ``--version`` antes de anexar.
+                print(f"  {name}: {os.path.getsize(target)} B | sha256 {'ok' if digest_ok else 'DIFERENTE'}")
             if not digest_ok:
                 problems.append(f"{name}: sha256 {digest} != {expected}")
-            if not file_ok:
-                problems.append(f"{name}: FileVersion {versions.get('FileVersion')!r} != {version}.0")
-            if not product_ok:
-                problems.append(f"{name}: ProductVersion {versions.get('ProductVersion')!r} != {version}.0")
 
     return problems
 
@@ -459,8 +480,8 @@ def main(argv=None):
                 print(f"  2. README.md: seção '## Release v{version}'")
             print(f"  3. commit: {message!r}")
             print(f"  4. push para {args.branch} e release {tag} ({name})")
-            print("  5. aguardar o CI do evento 'release'")
-            print("  6. baixar assets e conferir hash + versão embutida")
+            print("  5. aguardar os dois workflows do evento 'release' (Windows e Linux)")
+            print("  6. baixar os 3 assets e conferir hash + versão embutida")
             return 0
 
         check_preconditions(args.branch, version)
@@ -486,13 +507,16 @@ def main(argv=None):
         print(f"release criada: {release.get('html_url')}")
 
         print("aguardando o CI do evento 'release'...")
-        run = wait_for_run(slug, sha, args.timeout, args.interval)
-        if run.get("conclusion") != "success":
+        runs = wait_for_runs(slug, sha, args.timeout, args.interval)
+        failed = [run for run in runs if run.get("conclusion") != "success"]
+        for run in failed:
             explain_failure(slug, run["id"])
+        if failed:
+            names = ", ".join(run.get("name") or str(run["id"]) for run in failed)
             raise ReleaseError(
-                f"CI terminou com {run.get('conclusion')}; a release {tag} ficou publicada sem assets confiáveis"
+                f"CI terminou com falha em {names}; a release {tag} ficou publicada sem assets confiáveis"
             )
-        print("CI ok")
+        print(f"CI ok ({len(runs)} workflow(s))")
 
         print("conferindo os assets anexados...")
         problems = verify_assets(slug, version, min(args.timeout, 300), args.interval)

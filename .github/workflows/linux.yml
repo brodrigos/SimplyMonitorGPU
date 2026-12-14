@@ -7,9 +7,11 @@ on:
       - '**.md'
       - 'docs/**'
   workflow_dispatch:
+  release:
+    types: [published]
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: linux-${{ github.ref }}
@@ -63,3 +65,13 @@ jobs:
           name: SimplyMonitorGPU-Linux
           if-no-files-found: warn
           path: dist/SimplyMonitorGPU-Linux-*
+
+      - name: Attach assets to release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python -c "import version; print(version.__version__)")
+          gh release upload "${{ github.event.release.tag_name }}" \
+            "dist/SimplyMonitorGPU-Linux-$version" \
+            --clobber
