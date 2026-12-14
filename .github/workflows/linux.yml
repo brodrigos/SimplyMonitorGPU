@@ -23,6 +23,15 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Resolve version (tag must match version.py)
+        run: |
+          version=$(python3 -c "import version; print(version.__version__)")
+          if [ "${{ github.event_name }}" = "release" ] && [ "${{ github.event.release.tag_name }}" != "v$version" ]; then
+            echo "::error::Tag ${{ github.event.release.tag_name }} nao corresponde a version.py ($version)"
+            exit 1
+          fi
+          echo "versao: $version"
+
       - name: Install Tkinter and Xvfb
         run: |
           sudo apt-get update

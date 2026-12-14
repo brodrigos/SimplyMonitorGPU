@@ -325,6 +325,7 @@ def wait_for_runs(slug, sha, timeout, interval):
     """
     deadline = time.monotonic() + timeout
     seen = {}
+    names = set()
 
     while time.monotonic() < deadline:
         data = gh_api(f"repos/{slug}/actions/runs?event=release&head_sha={sha}&per_page=20")
@@ -337,16 +338,19 @@ def wait_for_runs(slug, sha, timeout, interval):
                     f"{run.get('conclusion') or '...'} (run {run['id']})"
                 )
                 seen[run["id"]] = state
-        if runs and all(run.get("status") == "completed" for run in runs):
-            names = {run.get("name") for run in runs}
-            missing = [name for name in RELEASE_WORKFLOWS if name not in names]
-            if missing:
-                raise ReleaseError(
-                    "workflow(s) sem run no evento 'release': " + ", ".join(missing)
-                )
+        names = {run.get("name") for run in runs}
+        # Os dois workflows não aparecem juntos: esperar só os que já existem
+        # encerraria a espera antes do segundo anexar seus assets.
+        missing = [name for name in RELEASE_WORKFLOWS if name not in names]
+        if not missing and all(run.get("status") == "completed" for run in runs):
             return runs
         time.sleep(interval)
 
+    missing = [name for name in RELEASE_WORKFLOWS if name not in names]
+    if missing:
+        raise ReleaseError(
+            f"workflow(s) sem run no evento 'release' em {timeout}s: " + ", ".join(missing)
+        )
     raise ReleaseError(f"o CI não terminou em {timeout}s")
 
 

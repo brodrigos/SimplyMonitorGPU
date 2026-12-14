@@ -161,6 +161,8 @@ O workflow do Windows executa:
 8. verificação dos recursos de versão do `.exe` e do instalador — o build falha se algum não bater com a tag;
 9. upload dos artefatos e, em releases, anexo automático dos arquivos à release.
 
+O workflow do Linux roda os mesmos testes, o smoke da interface sob Xvfb, confere a tag contra `version.py` e gera `SimplyMonitorGPU-Linux-<versão>`; em release, anexa o arquivo.
+
 Para reproduzir localmente no Windows:
 
 ```powershell

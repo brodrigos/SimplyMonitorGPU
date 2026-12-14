@@ -140,25 +140,37 @@ class WaitForRunsTests(unittest.TestCase):
     WINDOWS = {"id": 1, "name": "Build Windows release", "status": "completed", "conclusion": "success"}
     LINUX = {"id": 2, "name": "Build Linux release", "status": "completed", "conclusion": "success"}
 
-    def run_with(self, runs, timeout=1, interval=0):
+    def run_with(self, payloads, timeout=1, interval=0):
+        """Devolve cada payload em sequência e repete o último."""
         original = release.gh_api
-        release.gh_api = lambda *args, **kwargs: {"workflow_runs": runs}
+        queue = [list(payload) for payload in payloads]
+
+        def fake(*args, **kwargs):
+            return {"workflow_runs": queue.pop(0) if len(queue) > 1 else queue[0]}
+
+        release.gh_api = fake
         try:
             return release.wait_for_runs("a/b", "sha", timeout, interval)
         finally:
             release.gh_api = original
 
     def test_waits_for_both_workflows(self):
-        self.assertEqual(len(self.run_with([self.WINDOWS, self.LINUX])), 2)
+        self.assertEqual(len(self.run_with([[self.WINDOWS, self.LINUX]])), 2)
+
+    def test_waits_for_the_second_workflow_to_appear(self):
+        # Corrida: o Windows termina antes de o Linux aparecer na listagem.
+        runs = self.run_with([[self.WINDOWS], [self.WINDOWS, self.LINUX]])
+        self.assertEqual(len(runs), 2)
 
     def test_failed_run_is_returned_to_the_caller(self):
         linux = dict(self.LINUX, conclusion="failure")
-        runs = self.run_with([self.WINDOWS, linux])
+        runs = self.run_with([[self.WINDOWS, linux]])
         self.assertEqual([run["id"] for run in runs if run["conclusion"] != "success"], [2])
 
-    def test_missing_workflow_is_refused(self):
-        with self.assertRaises(release.ReleaseError):
-            self.run_with([self.WINDOWS])
+    def test_missing_workflow_times_out(self):
+        with self.assertRaises(release.ReleaseError) as caught:
+            self.run_with([[self.WINDOWS]], timeout=0.05)
+        self.assertIn("Build Linux release", str(caught.exception))
 
     def test_timeout_while_still_running(self):
         running = [
@@ -166,7 +178,7 @@ class WaitForRunsTests(unittest.TestCase):
             dict(self.LINUX, status="in_progress", conclusion=None),
         ]
         with self.assertRaises(release.ReleaseError):
-            self.run_with(running, timeout=0.05)
+            self.run_with([running], timeout=0.05)
 
 
 class EmbeddedVersionTests(unittest.TestCase):
