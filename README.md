@@ -1,6 +1,6 @@
 # SimplyMonitorGPU
 
-Overlay flutuante e leve para Windows 10/11 que mostra, em tempo real, o uso de **CPU, RAM, GPU, VRAM e dos discos locais** — incluindo a porcentagem de utilização de cada unidade.
+Overlay flutuante e leve para Windows 10/11 e Linux (CachyOS e outras distros, inclusive Wayland) que mostra, em tempo real, o uso de **CPU, RAM, GPU, VRAM e dos discos locais** — incluindo a porcentagem de utilização de cada unidade.
 
 ![Screenshot do SimplyMonitorGPU](docs/screenshot.png)
 
@@ -22,7 +22,7 @@ Overlay flutuante e leve para Windows 10/11 que mostra, em tempo real, o uso de 
 
 ## Requisitos
 
-- Windows 10 ou 11 (64 bits).
+- Windows 10 ou 11 (64 bits) ou Linux com X11/Wayland (via XWayland).
 - Placa NVIDIA com driver instalado para as métricas de GPU/VRAM via NVML. Sem NVML o app continua funcionando: o uso por GPU fica em 0% e o total de VRAM vem do registro do Windows (funciona também em AMD/Intel). Se nem isso estiver disponível, a VRAM aparece apenas como “X.X GB” usado.
 - Temperatura de CPU é opcional: exige [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) ou OpenHardwareMonitor rodando, que expõem os sensores via WMI.
 - Python 3.9+ somente se for rodar a partir do código-fonte.
@@ -50,6 +50,40 @@ O instalador é **por usuário** (não pede administrador) e oferece:
 ### Por que não um serviço do Windows?
 
 Um serviço do Windows roda na **Sessão 0**, isolada, sem acesso à área de trabalho do usuário. Um overlay gráfico iniciado como serviço ficaria invisível. Por isso o instalador registra a inicialização **no logon do usuário**, que é o equivalente funcional correto para um app de bandeja/overlay: ele abre junto com o Windows, sem exigir interação.
+
+## Linux (CachyOS, Arch e Wayland)
+
+No Linux o app usa as mesmas telas e temas. O Tk é um cliente X11, então no Wayland (KDE Plasma do CachyOS) ele roda pelo **XWayland**: arrastar, transparência e ficar por cima continuam valendo, porque o KWin trata a janela como X11.
+
+Instalação por usuário, sem root:
+
+```bash
+git clone https://github.com/brodrigos/SimplyMonitorGPU.git
+cd SimplyMonitorGPU
+./packaging/linux/install.sh              # atalho em ~/.local/bin/simplymonitorgpu
+./packaging/linux/install.sh --autostart  # e abre junto com a sessão
+```
+
+Dependências (o script avisa se faltar alguma):
+
+```bash
+sudo pacman -S python python-psutil tk python-pillow
+```
+
+O que vem de onde:
+
+- **GPU NVIDIA** — uso, temperatura e VRAM via NVML (`nvidia-utils` + `nvidia-ml-py`, instalado pelo `pip`).
+- **GPU AMD/Intel** — uso e temperatura pelo `gpu_busy_percent`/hwmon do amdgpu e VRAM pelo `mem_info_vram_total`; sem NVML e sem amdgpu a linha fica em 0%.
+- **Temperatura da CPU** — `psutil.sensors_temperatures()` (k10temp/coretemp/zenpower); sem sensor a linha mostra só o uso.
+- **Discos** — uma linha por unidade montada (`/`, `home`, `SSD`, …). Ficam de fora tmpfs, snap, containers, a partição EFI e subvolumes repetidos do mesmo disco.
+- **Bandeja** — opcional: sem GTK/AppIndicator o app abre sem ícone, e o menu continua no botão direito.
+
+O CI também gera o executável `SimplyMonitorGPU-Linux-<versão>` (arquivo único, sem instalação) na aba **Actions**. Para rodar direto do código:
+
+```bash
+python3 -m pip install -r requirements-linux.txt
+python3 monitorGPU.py
+```
 
 ## Temas de decoração
 
@@ -100,6 +134,15 @@ Os discos aparecem logo abaixo de VRAM, um por linha, mostrando a porcentagem, a
 python -m pip install -r requirements.txt
 python monitorGPU.py
 ```
+
+No Linux, use `requirements-linux.txt` (o Tkinter vem do pacote do sistema):
+
+```bash
+python3 -m pip install -r requirements-linux.txt
+python3 monitorGPU.py
+```
+
+Em qualquer sistema, `python monitorGPU.py --version` mostra a versão sem abrir o overlay.
 
 ## Build
 
@@ -195,7 +238,10 @@ tools/make_icon.py                Gera o ícone (tema escuro + barras do app)
 tools/make_version_files.py       Gera o recurso de versão do executável
 tools/release.py                  Publica a release e confere os assets
 tools/capture_screenshot.py       Captura real da janela e dos temas para o README
-.github/workflows/build.yml       CI: testes, screenshot, exe, instalador e release
+packaging/linux/install.sh        Instalação por usuário no Linux (atalho, ícone e autostart)
+requirements-linux.txt            Dependências de execução no Linux
+.github/workflows/build.yml       CI Windows: testes, screenshot, exe, instalador e release
+.github/workflows/linux.yml       CI Linux: testes, smoke com Xvfb e binário único
 docs/screenshot.png               Screenshot usado neste README
 ```
 
@@ -205,6 +251,7 @@ docs/screenshot.png               Screenshot usado neste README
 - Temperatura de CPU depende de LibreHardwareMonitor/OpenHardwareMonitor; sem eles a linha mostra apenas o uso.
 - A lista considera unidades locais retornadas pelo `psutil` (`all=False`); unidades de CD-ROM são ignoradas.
 - O app não possui tela de configuração; tema e posição são as únicas preferências, e o restante das cores/tamanhos está em `themes.py` e no código.
+- No Linux é preciso XWayland: uma sessão Wayland sem XWayland não abre o Tk. A bandeja depende de GTK/AppIndicator.
 
 ## Licença
 

@@ -1,10 +1,13 @@
 """Funções auxiliares do overlay, sem Tkinter e sem estado global.
 
 Tudo aqui é testável fora do Windows: as sondagens que dependem do sistema
-(recebem ``psutil``, leem o registro ou chamam PowerShell) são isoladas e
-devolvem ``None`` quando não conseguem medir, em vez de inventar valores.
+(recebem ``psutil``, leem o registro, o sysfs ou chamam PowerShell/nvidia-smi)
+são isoladas e devolvem ``None`` quando não conseguem medir, em vez de inventar
+valores. No Linux os sensores vêm do sysfs (amdgpu) e do ``psutil``.
 """
 
+import glob
+import os
 import re
 import subprocess
 import sys
@@ -12,13 +15,38 @@ import sys
 MIN_VISIBLE = 40
 _BYTES_PER_GIB = 1024 ** 3
 
+# Sistemas de arquivos que não são uma unidade do usuário no Linux.
+PSEUDO_FSTYPES = frozenset({
+    "autofs", "cgroup", "cgroup2", "configfs", "debugfs", "devpts",
+    "devtmpfs", "efivarfs", "fusectl", "hugetlbfs", "iso9660", "mqueue",
+    "overlay", "proc", "pstore", "ramfs", "securityfs", "squashfs",
+    "sysfs", "tmpfs", "tracefs", "udf",
+})
+# Montagens que aparecem no Linux mas não interessam ao overlay.
+HIDDEN_MOUNTS = (
+    "/snap/",
+    "/var/lib/snapd/",
+    "/var/lib/docker/",
+    "/var/lib/containers/",
+    "/boot/efi",
+    "/efi",
+)
+# Caminhos do amdgpu (``card0``, ``card1``, …).
+DRM_CARD = "/sys/class/drm/card[0-9]*/device"
+
 
 # --- discos ---------------------------------------------------------------
 
 
 def display_label(mountpoint):
-    """Rótulo curto para uma unidade: ``C:\\`` -> ``C:``."""
-    return mountpoint.rstrip("\\/") or mountpoint
+    """Rótulo curto para uma unidade: ``C:\\`` -> ``C:``, ``/home`` -> ``home``."""
+    text = (mountpoint or "").strip()
+    if not text:
+        return ""
+    if text.startswith("/"):
+        # Linux: a raiz fica "/"; as demais montagens usam o último diretório.
+        return os.path.basename(text.rstrip("/")) or "/"
+    return text.rstrip("\\/") or text
 
 
 def format_size(size_bytes):
@@ -44,9 +72,13 @@ def local_disks(partitions, usage_ok):
 
     ``usage_ok`` recebe o mountpoint e devolve ``True`` quando a unidade pode
     ser lida; unidades de CD-ROM, sem sistema de arquivos ou inacessíveis
-    (pendrive removido no meio do scan) ficam de fora.
+    (pendrive removido no meio do scan) ficam de fora. No Linux também saem os
+    sistemas de arquivos virtuais (squashfs de snap, tmpfs, containers), a
+    partição EFI e as montagens repetidas do mesmo dispositivo (subvolumes
+    btrfs), que apareceriam como discos idênticos.
     """
     disks = {}
+    devices = set()
 
     for part in partitions:
         mountpoint = getattr(part, "mountpoint", "") or ""
@@ -54,8 +86,14 @@ def local_disks(partitions, usage_ok):
             continue
 
         opts = (getattr(part, "opts", "") or "").lower()
-        fstype = getattr(part, "fstype", "") or ""
-        if "cdrom" in opts or not fstype:
+        fstype = (getattr(part, "fstype", "") or "").lower()
+        if "cdrom" in opts or not fstype or fstype in PSEUDO_FSTYPES:
+            continue
+        if any(mountpoint.startswith(prefix) for prefix in HIDDEN_MOUNTS):
+            continue
+
+        device = getattr(part, "device", "") or ""
+        if device and device in devices:
             continue
 
         try:
@@ -65,6 +103,8 @@ def local_disks(partitions, usage_ok):
         if not readable:
             continue
 
+        if device:
+            devices.add(device)
         disks[mountpoint] = display_label(mountpoint)
 
     return disks
@@ -144,6 +184,106 @@ def gib_from_bytes(value):
     return value / _BYTES_PER_GIB
 
 
+def percent_value(text):
+    """``"42"`` -> ``42.0``; devolve ``None`` fora de 0-100."""
+    match = re.search(r"\d+(?:[.,]\d+)?", str(text or ""))
+    if not match:
+        return None
+    value = float(match.group(0).replace(",", "."))
+    if 0.0 <= value <= 100.0:
+        return value
+    return None
+
+
+def celsius_from_millidegrees(text):
+    """``"45000"`` -> ``45.0``; ``None`` quando o sensor lê 0 ou lixo."""
+    match = re.search(r"-?\d+(?:\.\d+)?", str(text or ""))
+    if not match:
+        return None
+    value = float(match.group(0)) / 1000.0
+    return value if value > 0 else None
+
+
+def vram_gb_from_bytes_text(text):
+    """VRAM a partir do ``mem_info_vram_total`` do amdgpu (bytes)."""
+    match = re.search(r"\d+", str(text or ""))
+    if not match:
+        return None
+    return gib_from_bytes(int(match.group(0)))
+
+
+def vram_gb_from_mib(text):
+    """VRAM a partir do ``nvidia-smi --query-gpu=memory.total`` (MiB)."""
+    match = re.search(r"\d+(?:\.\d+)?", str(text or ""))
+    if not match:
+        return None
+    return gib_from_bytes(int(float(match.group(0)) * 1024 * 1024))
+
+
+def pick_font(families, preferred=("Segoe UI", "Noto Sans", "DejaVu Sans", "Cantarell", "Liberation Sans", "Ubuntu")):
+    """Primeira fonte da lista instalada no sistema.
+
+    ``FONT`` fixo no Windows não existe em todas as distros; o Tk aceita o
+    nome mesmo sem a fonte e cai num padrão feio, então escolhemos pelo
+    ``tkinter.font.families()``.
+    """
+    available = {str(name).strip() for name in families or ()}
+    for name in preferred:
+        if name in available:
+            return name
+    return "TkDefaultFont"
+
+
+def _read_text(paths):
+    """Primeira leitura não vazia entre ``paths`` (``""`` se nenhuma abrir)."""
+    for path in paths:
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                text = handle.read().strip()
+        except OSError:
+            continue
+        if text:
+            return text
+    return ""
+
+
+def read_gpu_usage_percent(paths=None):
+    """Uso da GPU no Linux pelo ``gpu_busy_percent`` do amdgpu."""
+    if sys.platform != "linux":
+        return None
+    if paths is None:
+        paths = sorted(glob.glob(os.path.join(DRM_CARD, "gpu_busy_percent")))
+    values = [percent_value(_read_text([path])) for path in paths]
+    values = [value for value in values if value is not None]
+    return max(values) if values else None
+
+
+def read_gpu_temperature(paths=None):
+    """Temperatura da GPU no Linux pelo hwmon do amdgpu (mili-graus)."""
+    if sys.platform != "linux":
+        return None
+    if paths is None:
+        paths = sorted(
+            glob.glob(os.path.join(DRM_CARD, "hwmon", "hwmon[0-9]*", "temp1_input"))
+        )
+    values = [celsius_from_millidegrees(_read_text([path])) for path in paths]
+    values = [value for value in values if value is not None]
+    return max(values) if values else None
+
+
+def linux_gpu_memory_gb(paths=None, smi_output=None):
+    """VRAM total no Linux: sysfs do amdgpu ou ``nvidia-smi``."""
+    if paths is None:
+        paths = sorted(glob.glob(os.path.join(DRM_CARD, "mem_info_vram_total")))
+    for path in paths:
+        total = vram_gb_from_bytes_text(_read_text([path]))
+        if total:
+            return total
+    if smi_output is None:
+        smi_output = _run(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"])
+    return vram_gb_from_mib(smi_output)
+
+
 def vram_gb_from_registry(output):
     """Lê o ``qwMemorySize`` devolvido pelo PowerShell.
 
@@ -170,6 +310,21 @@ def _no_window():
     return 0
 
 
+def _run(command, timeout=6):
+    """Roda um comando curto e devolve a saída (``""`` em qualquer erro)."""
+    try:
+        completed = subprocess.run(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            creationflags=_no_window(),
+            timeout=timeout,
+        )
+    except Exception:
+        return ""
+    return completed.stdout.decode(errors="ignore").strip()
+
+
 def _powershell(script, timeout=8):
     completed = subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
@@ -182,7 +337,9 @@ def _powershell(script, timeout=8):
 
 
 def read_gpu_memory_gb():
-    """Total de VRAM via registro (funciona sem NVML, inclusive AMD/Intel)."""
+    """Total de VRAM sem NVML: registro (Windows) ou sysfs/nvidia-smi (Linux)."""
+    if sys.platform == "linux":
+        return linux_gpu_memory_gb()
     if sys.platform != "win32":
         return None
 
@@ -200,12 +357,44 @@ def read_gpu_memory_gb():
         return None
 
 
-def read_cpu_temperature():
-    """Temperatura da CPU via LibreHardwareMonitor/OpenHardwareMonitor.
+CPU_SENSOR_HINTS = (
+    "coretemp", "k10temp", "zenpower", "cpu_thermal", "cpu-thermal",
+    "soc_thermal", "acpitz",
+)
 
-    Sem um desses drivers não há como ler sensores no Windows; devolve
-    ``None`` e o app segue mostrando apenas o uso.
+
+def pick_cpu_temperature(sensors):
+    """Maior leitura entre os sensores da CPU (``psutil.sensors_temperatures()``)."""
+    preferred, others = [], []
+    for name, entries in (sensors or {}).items():
+        target = preferred if any(
+            hint in (name or "").lower() for hint in CPU_SENSOR_HINTS
+        ) else others
+        for entry in entries or ():
+            try:
+                value = float(getattr(entry, "current", None))
+            except (TypeError, ValueError):
+                continue
+            if value > 0:
+                target.append(value)
+    values = preferred or others
+    return max(values) if values else None
+
+
+def read_cpu_temperature():
+    """Temperatura da CPU.
+
+    No Windows exige LibreHardwareMonitor/OpenHardwareMonitor. No Linux vem do
+    ``psutil.sensors_temperatures()`` (coretemp/k10temp/zenpower). Sem sensor
+    devolve ``None`` e o app segue mostrando apenas o uso.
     """
+    if sys.platform == "linux":
+        try:
+            import psutil
+
+            return pick_cpu_temperature(psutil.sensors_temperatures())
+        except Exception:
+            return None
     if sys.platform != "win32":
         return None
 

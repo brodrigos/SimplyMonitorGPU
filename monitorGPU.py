@@ -4,12 +4,14 @@ import ctypes
 import json
 import os
 import sys
+import tempfile
 import threading
 import time
 import tkinter as tk
 import urllib.request
 import webbrowser
 from collections import deque
+from tkinter import font as tkfont
 from tkinter import messagebox
 
 import psutil
@@ -19,7 +21,8 @@ import system_info
 import themes
 import version
 
-FONT = "Segoe UI"
+# Segoe UI não existe no Linux; _configure_scale escolhe a melhor instalada.
+FONT = "Segoe UI" if sys.platform == "win32" else "TkDefaultFont"
 DISK_RESCAN_MS = 5000
 UPDATE_INTERVAL_MS = 1000
 HISTORY_LEN = 60
@@ -33,6 +36,7 @@ BASE_METRICS = [(key, key) for key in themes.METRIC_KEYS]
 NVML_AVAILABLE = False
 NVML_HANDLE = None
 _MUTEX_HANDLE = None
+_LOCK_HANDLE = None
 
 
 def asset_path(*parts):
@@ -70,28 +74,59 @@ def enable_dpi_awareness():
 
 
 def single_instance_guard():
-    """``False`` quando o app já está aberto em outra instância (Windows)."""
-    global _MUTEX_HANDLE
-    if sys.platform != "win32":
+    """``False`` quando o app já está aberto em outra instância.
+
+    Windows usa um mutex nomeado; no Linux um ``flock`` num arquivo do
+    diretório temporário, que o sistema libera sozinho quando o processo morre.
+    """
+    global _MUTEX_HANDLE, _LOCK_HANDLE
+    if sys.platform == "win32":
+        try:
+            kernel32 = ctypes.windll.kernel32
+            _MUTEX_HANDLE = kernel32.CreateMutexW(None, False, MUTEX_NAME)
+            if not _MUTEX_HANDLE:
+                return True
+            if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+                return False
+        except Exception:
+            return True
         return True
 
     try:
-        kernel32 = ctypes.windll.kernel32
-        _MUTEX_HANDLE = kernel32.CreateMutexW(None, False, MUTEX_NAME)
-        if not _MUTEX_HANDLE:
-            return True
-        if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
-            return False
-    except Exception:
+        import fcntl
+    except ImportError:
         return True
+
+    path = os.path.join(tempfile.gettempdir(), f"{version.APP_NAME}-{os.getuid()}.lock")
+    handle = None
+    try:
+        handle = open(path, "a+", encoding="utf-8")
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        if handle is not None:
+            handle.close()
+        return False
+    _LOCK_HANDLE = handle
     return True
 
 
 def _message_box(text, title, flags=0x40):
+    """Aviso de instância única: MessageBox no Windows, Tk nas demais."""
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.user32.MessageBoxW(None, text, title, flags)
+            return
+        except Exception:
+            pass
     try:
-        ctypes.windll.user32.MessageBoxW(None, text, title, flags)
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showinfo(title, text, parent=root)
+        root.destroy()
+        return
     except Exception:
-        print(f"{title}: {text}")
+        pass
+    print(f"{title}: {text}")
 
 
 class SystemMonitorOverlay:
@@ -109,6 +144,7 @@ class SystemMonitorOverlay:
         self.tray = None
 
         self.root = tk.Tk()
+        self.font_family = FONT
         self._configure_scale()
         self.width = self.px(self.theme.width)
         self.window_pos = system_info.default_position(
@@ -134,7 +170,11 @@ class SystemMonitorOverlay:
             self.vram_total_gb = self._nvml_total_vram_gb()
             threading.Thread(target=self.poll_nvidia, daemon=True, name="nvml").start()
         else:
-            # A sondagem sem NVML chama o PowerShell: não bloqueia a abertura.
+            if sys.platform != "win32":
+                # AMD/Intel no Linux: uso e temperatura vêm do sysfs.
+                threading.Thread(target=self.poll_gpu, daemon=True, name="gpu-sysfs").start()
+            # A sondagem sem NVML chama o PowerShell (Windows) ou o nvidia-smi:
+            # não bloqueia a abertura.
             threading.Thread(target=self.poll_vram_total, daemon=True, name="vram").start()
         threading.Thread(target=self.poll_cpu_temp, daemon=True, name="cpu-temp").start()
 
@@ -153,6 +193,10 @@ class SystemMonitorOverlay:
             self.root.tk.call("tk", "scaling", dpi / 72.0)
         except tk.TclError:
             pass
+        try:
+            self.font_family = system_info.pick_font(tkfont.families(self.root))
+        except tk.TclError:
+            self.font_family = FONT
 
     def px(self, value):
         return max(1, int(round(value * self.ui_scale)))
@@ -177,9 +221,17 @@ class SystemMonitorOverlay:
             pass
         self.root.configure(bg=theme.bg)
         try:
-            self.root.iconbitmap(asset_path("assets", "icon.ico"))
+            if sys.platform == "win32":
+                self.root.iconbitmap(asset_path("assets", "icon.ico"))
+            else:
+                self._icon_image = tk.PhotoImage(file=asset_path("assets", "icon.png"))
+                self.root.iconphoto(True, self._icon_image)
         except Exception:
             pass
+
+        # Wayland: o Tk é um cliente X11 e roda via XWayland. ``-topmost`` e o
+        # arrasto continuam valendo, mas o compositor pode reposicionar a
+        # janela ao trocar de área de trabalho.
 
         self.root.bind("<Button-1>", self.start_move)
         self.root.bind("<B1-Motion>", self.do_move)
@@ -331,7 +383,7 @@ class SystemMonitorOverlay:
             tk.Label(
                 row,
                 text=label,
-                font=(FONT, self.font_size, "bold"),
+                font=(self.font_family, self.font_size, "bold"),
                 fg=theme.muted,
                 bg=theme.bg,
                 width=5,
@@ -341,7 +393,7 @@ class SystemMonitorOverlay:
         value = tk.Label(
             row,
             text="0%",
-            font=(FONT, self.font_size, "bold"),
+            font=(self.font_family, self.font_size, "bold"),
             fg=theme.text,
             bg=theme.bg,
             anchor="e",
@@ -461,6 +513,17 @@ class SystemMonitorOverlay:
                 )
             except Exception:
                 pass
+            time.sleep(1)
+
+    def poll_gpu(self):
+        """Uso e temperatura da GPU no Linux sem NVML (amdgpu via sysfs)."""
+        while self.running:
+            usage = system_info.read_gpu_usage_percent()
+            if usage is not None:
+                self.gpu_usage = usage
+            temperature = system_info.read_gpu_temperature()
+            if temperature:
+                self.gpu_temp = temperature
             time.sleep(1)
 
     def poll_cpu_temp(self):
@@ -692,7 +755,13 @@ class SystemMonitorOverlay:
         self.save_state()
 
 
-def main():
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    if "--version" in args or "-V" in args:
+        # Permite conferir a versão do binário sem abrir o overlay.
+        print(f"{version.APP_NAME} {version.__version__}")
+        return 0
+
     if not single_instance_guard():
         _message_box(
             "O SimplyMonitorGPU já está em execução.\n"

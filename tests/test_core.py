@@ -6,6 +6,7 @@ Rodam em qualquer plataforma: ``python -m unittest discover -s tests``.
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -52,7 +53,36 @@ class DiskTests(unittest.TestCase):
 
     def test_display_label(self):
         self.assertEqual(system_info.display_label("C:\\"), "C:")
-        self.assertEqual(system_info.display_label("/home"), "/home")
+        self.assertEqual(system_info.display_label("/"), "/")
+        self.assertEqual(system_info.display_label("/home"), "home")
+        self.assertEqual(system_info.display_label("/run/media/bob/SSD"), "SSD")
+        self.assertEqual(system_info.display_label(""), "")
+
+
+class LinuxDiskTests(unittest.TestCase):
+    """Montagens típicas de uma instalação Arch/CachyOS com btrfs."""
+
+    def partitions(self):
+        return [
+            SimpleNamespace(mountpoint="/", device="/dev/nvme0n1p2", opts="rw,relatime", fstype="btrfs"),
+            SimpleNamespace(mountpoint="/home", device="/dev/nvme0n1p2", opts="rw,subvol=/@home", fstype="btrfs"),
+            SimpleNamespace(mountpoint="/boot/efi", device="/dev/nvme0n1p1", opts="rw", fstype="vfat"),
+            SimpleNamespace(mountpoint="/snap/core/123", device="/dev/loop0", opts="ro", fstype="squashfs"),
+            SimpleNamespace(mountpoint="/var/lib/docker/overlay2/x", device="overlay", opts="rw", fstype="overlay"),
+            SimpleNamespace(mountpoint="/run/media/bob/SSD", device="/dev/sda1", opts="rw", fstype="exfat"),
+        ]
+
+    def test_keeps_real_units_and_drops_duplicates(self):
+        disks = system_info.local_disks(self.partitions(), lambda path: True)
+        self.assertEqual(list(disks), ["/", "/run/media/bob/SSD"])
+        self.assertEqual(disks["/"], "/")
+        self.assertEqual(disks["/run/media/bob/SSD"], "SSD")
+
+    def test_removable_unit_is_skipped_when_unreadable(self):
+        disks = system_info.local_disks(
+            self.partitions(), lambda path: path != "/run/media/bob/SSD"
+        )
+        self.assertEqual(list(disks), ["/"])
 
 
 class SizeFormatTests(unittest.TestCase):
@@ -131,6 +161,72 @@ class VramTests(unittest.TestCase):
         self.assertAlmostEqual(
             system_info.vram_gb_from_registry("17179869184"), 16.0
         )
+
+
+class LinuxSensorTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+    def write(self, name, text):
+        path = os.path.join(self.directory, name)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return path
+
+    def test_percent_value(self):
+        self.assertEqual(system_info.percent_value("42"), 42.0)
+        self.assertEqual(system_info.percent_value("7,5"), 7.5)
+        self.assertEqual(system_info.percent_value("100"), 100.0)
+        self.assertIsNone(system_info.percent_value("101"))
+        self.assertIsNone(system_info.percent_value(""))
+
+    def test_millidegrees(self):
+        self.assertEqual(system_info.celsius_from_millidegrees("45000\n"), 45.0)
+        self.assertIsNone(system_info.celsius_from_millidegrees("0"))
+        self.assertIsNone(system_info.celsius_from_millidegrees(""))
+
+    def test_vram_from_sysfs_and_nvidia_smi(self):
+        self.assertAlmostEqual(system_info.vram_gb_from_bytes_text("8589934592"), 8.0)
+        self.assertAlmostEqual(system_info.vram_gb_from_mib("8192"), 8.0)
+        self.assertAlmostEqual(system_info.linux_gpu_memory_gb(paths=[], smi_output="8192"), 8.0)
+        self.assertIsNone(system_info.linux_gpu_memory_gb(paths=[], smi_output=""))
+
+    def test_vram_prefers_sysfs_over_nvidia_smi(self):
+        path = self.write("mem_info_vram_total", "17179869184")
+        self.assertAlmostEqual(
+            system_info.linux_gpu_memory_gb(paths=[path], smi_output="8192"), 16.0
+        )
+
+    @unittest.skipUnless(sys.platform == "linux", "lê arquivos do sysfs")
+    def test_reads_usage_and_temperature_files(self):
+        usage = [self.write("busy0", "37"), self.write("busy1", "64")]
+        self.assertEqual(system_info.read_gpu_usage_percent(paths=usage), 64.0)
+        self.assertIsNone(system_info.read_gpu_usage_percent(paths=[]))
+
+        temps = [self.write("temp0", "52000"), self.write("temp1", "61000")]
+        self.assertEqual(system_info.read_gpu_temperature(paths=temps), 61.0)
+        self.assertIsNone(system_info.read_gpu_temperature(paths=[]))
+
+    def test_pick_cpu_temperature_prefers_cpu_sensors(self):
+        sensors = {
+            "nvme": [SimpleNamespace(current=70.0)],
+            "k10temp": [SimpleNamespace(current=45.0), SimpleNamespace(current=61.0)],
+        }
+        self.assertEqual(system_info.pick_cpu_temperature(sensors), 61.0)
+        self.assertEqual(
+            system_info.pick_cpu_temperature({"acpitz": [SimpleNamespace(current=38.0)]}),
+            38.0,
+        )
+        self.assertIsNone(system_info.pick_cpu_temperature({}))
+        self.assertIsNone(system_info.pick_cpu_temperature(None))
+
+    def test_pick_font(self):
+        self.assertEqual(system_info.pick_font(["Segoe UI", "Noto Sans"]), "Segoe UI")
+        self.assertEqual(system_info.pick_font(["Noto Sans"]), "Noto Sans")
+        self.assertEqual(system_info.pick_font([]), "TkDefaultFont")
 
 
 class ThemeTests(unittest.TestCase):

@@ -1,0 +1,7 @@
+# Dependências para Linux (CachyOS, Arch e outras distros).
+# O Tkinter e o suporte a bandeja vêm de pacotes do sistema:
+#   CachyOS/Arch: sudo pacman -S python-psutil tk python-pillow
+# A bandeja (pystray) é opcional e precisa de GTK/AppIndicator.
+psutil>=5.9
+nvidia-ml-py>=12
+pillow>=10

@@ -1,0 +1,65 @@
+name: Build Linux release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Tkinter and Xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk python3-venv xvfb
+
+      - name: Create environment
+        run: |
+          python3 -m venv --system-site-packages .venv
+          . .venv/bin/activate
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-linux.txt pyinstaller
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Unit tests (logica pura)
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: UI smoke test (Xvfb)
+        run: xvfb-run -a python tests/ui_smoke.py
+
+      - name: Build executable
+        run: |
+          pyinstaller --noconfirm --clean --onefile --name monitorGPU-linux \
+            --add-data "assets/icon.png:assets" \
+            --hidden-import PIL.Image \
+            monitorGPU.py
+          version=$(python -c "import version; print(version.__version__)")
+          cp dist/monitorGPU-linux "dist/SimplyMonitorGPU-Linux-$version"
+
+      - name: Check the binary reports the version
+        run: |
+          version=$(python -c "import version; print(version.__version__)")
+          got=$(./"dist/SimplyMonitorGPU-Linux-$version" --version)
+          echo "$got"
+          test "$got" = "SimplyMonitorGPU $version"
+
+      - name: Upload build artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: SimplyMonitorGPU-Linux
+          if-no-files-found: warn
+          path: dist/SimplyMonitorGPU-Linux-*
