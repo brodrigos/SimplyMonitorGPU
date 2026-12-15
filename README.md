@@ -304,6 +304,13 @@ docs/screenshot.png               Screenshot usado neste README
 
 [MIT](LICENSE) © 2026 brodrigos.
 
+## Release v1.0.6
+
+- **Aviso de biblioteca ausente**: quando falta `libxcb`, `libX11` ou outra biblioteca X (ou o `tkinter`), o app mostra uma mensagem clara com a biblioteca que falta, o comando `pacman` para instalar e a dica do XWayland, em vez de um traceback.
+- `--version`/`-V` passa a funcionar mesmo sem as bibliotecas X/Tk instaladas.
+- **EndeavourOS**: passa a ser citado como distro Arch-based suportada, junto com CachyOS e Arch, no README, no instalador e nas mensagens de erro.
+- O `packaging/linux/install.sh` avisa se faltar `python-gobject`/AppIndicator (bandeja) e o README mostra as dependências via `pacman` e como rodar pelo código-fonte sem o `pip` do sistema.
+
 ## Release v1.0.5
 
 - **Versão Linux (CachyOS, EndeavourOS, Arch e Wayland)**: o overlay roda pelo XWayland, com GPU AMD/Intel pelo sysfs, VRAM por sysfs ou `nvidia-smi`, temperatura da CPU pelo `psutil` e discos filtrados (sem snap, containers, EFI e subvolumes repetidos).
