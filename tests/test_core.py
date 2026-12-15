@@ -60,7 +60,7 @@ class DiskTests(unittest.TestCase):
 
 
 class LinuxDiskTests(unittest.TestCase):
-    """Montagens típicas de uma instalação Arch/CachyOS com btrfs."""
+    """Montagens típicas de uma instalação Arch/CachyOS/EndeavourOS com btrfs."""
 
     def partitions(self):
         return [

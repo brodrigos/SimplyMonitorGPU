@@ -73,10 +73,13 @@ echo "Instalado em $DATA_DIR"
 echo "Atalho: $BIN_DIR/simplymonitorgpu"
 
 if ! python3 -c "import tkinter" >/dev/null 2>&1; then
-  echo "ATENÇÃO: falta o Tkinter. No CachyOS/Arch: sudo pacman -S tk" >&2
+  echo "ATENÇÃO: falta o Tkinter. No CachyOS, EndeavourOS ou Arch: sudo pacman -S tk" >&2
 fi
 if ! python3 -c "import psutil" >/dev/null 2>&1; then
-  echo "ATENÇÃO: falta o psutil. No CachyOS/Arch: sudo pacman -S python-psutil" >&2
+  echo "ATENÇÃO: falta o psutil. No CachyOS, EndeavourOS ou Arch: sudo pacman -S python-psutil" >&2
+fi
+if ! python3 -c "import gi" >/dev/null 2>&1; then
+  echo "ATENÇÃO: sem python-gobject/libappindicator o app abre sem ícone na bandeja. No CachyOS, EndeavourOS ou Arch: sudo pacman -S python-gobject libappindicator" >&2
 fi
 
 if [ "$AUTOSTART" = 1 ]; then

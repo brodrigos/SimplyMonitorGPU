@@ -1,6 +1,6 @@
 # SimplyMonitorGPU
 
-Overlay flutuante e leve para Windows 10/11 e Linux (CachyOS e outras distros, inclusive Wayland) que mostra, em tempo real, o uso de **CPU, RAM, GPU, VRAM e dos discos locais** — incluindo a porcentagem de utilização de cada unidade.
+Overlay flutuante e leve para Windows 10/11 e Linux (CachyOS, EndeavourOS, Arch e outras distros, inclusive Wayland) que mostra, em tempo real, o uso de **CPU, RAM, GPU, VRAM e dos discos locais** — incluindo a porcentagem de utilização de cada unidade.
 
 ![Screenshot do SimplyMonitorGPU](docs/screenshot.png)
 
@@ -52,9 +52,11 @@ O instalador é **por usuário** (não pede administrador) e oferece:
 
 Um serviço do Windows roda na **Sessão 0**, isolada, sem acesso à área de trabalho do usuário. Um overlay gráfico iniciado como serviço ficaria invisível. Por isso o instalador registra a inicialização **no logon do usuário**, que é o equivalente funcional correto para um app de bandeja/overlay: ele abre junto com o Windows, sem exigir interação.
 
-## Linux (CachyOS, Arch e Wayland)
+## Linux (CachyOS, EndeavourOS, Arch e Wayland)
 
-No Linux o app usa as mesmas telas e temas. O Tk é um cliente X11, então no Wayland (KDE Plasma do CachyOS) ele roda pelo **XWayland**: arrastar, transparência e ficar por cima continuam valendo, porque o KWin trata a janela como X11.
+O CachyOS e o EndeavourOS são Arch-based: usam `pacman` e os mesmos repositórios (o CachyOS acrescenta os pacotes otimizados dele). Tudo abaixo vale para os três.
+
+No Linux o app usa as mesmas telas e temas. O Tk é um cliente X11, então no Wayland (KDE Plasma do CachyOS e do EndeavourOS) ele roda pelo **XWayland**: arrastar, transparência e ficar por cima continuam valendo, porque o KWin trata a janela como X11.
 
 Instalação por usuário, sem root:
 
@@ -69,6 +71,9 @@ Dependências (o script avisa se faltar alguma):
 
 ```bash
 sudo pacman -S python python-psutil tk python-pillow
+# opcionais:
+sudo pacman -S python-nvidia-ml-py     # GPU NVIDIA via NVML (sem ele usa nvidia-smi)
+sudo pacman -S python-gobject libappindicator  # ícone na bandeja
 ```
 
 O que vem de onde:
@@ -79,7 +84,7 @@ O que vem de onde:
 - **Discos** — uma linha por unidade montada (`/`, `home`, `SSD`, …). Ficam de fora tmpfs, snap, containers, a partição EFI e subvolumes repetidos do mesmo disco.
 - **Bandeja** — opcional: sem GTK/AppIndicator o app abre sem ícone, e o menu continua no botão direito.
 
-A release também traz o executável `SimplyMonitorGPU-Linux-<versão>`, gerado pelo CI. Ele é um arquivo só, mas **não é estático**: o Tk usa as bibliotecas X do sistema (`libxcb`, `libX11`, `libXext`, `libXrender`, `libXft`, `libXss`). No CachyOS com KDE elas já vêm instaladas; num sistema mínimo, instale:
+A release também traz o executável `SimplyMonitorGPU-Linux-<versão>`, gerado pelo CI. Ele é um arquivo só, mas **não é estático**: o Tk usa as bibliotecas X do sistema (`libxcb`, `libX11`, `libXext`, `libXrender`, `libXft`, `libXss`). No CachyOS e no EndeavourOS com KDE elas já vêm instaladas; num sistema mínimo, instale:
 
 ```bash
 sudo pacman -S tk libxcb libx11 libxext libxrender libxft libxss
@@ -107,10 +112,18 @@ sudo pacman -S xorg-xwayland
 echo "$DISPLAY"   # vazio = sem XWayland; o app avisa isso ao abrir
 ```
 
-Para rodar direto do código:
+Para rodar direto do código (o `pip` do sistema é bloqueado no Arch, CachyOS e EndeavourOS; use `pacman` ou um venv):
 
 ```bash
-python3 -m pip install -r requirements-linux.txt
+sudo pacman -S python-psutil python-pillow python-nvidia-ml-py
+python3 monitorGPU.py
+```
+
+Alternativa com venv:
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements-linux.txt
 python3 monitorGPU.py
 ```
 
@@ -293,7 +306,7 @@ docs/screenshot.png               Screenshot usado neste README
 
 ## Release v1.0.5
 
-- **Versão Linux (CachyOS, Arch e Wayland)**: o overlay roda pelo XWayland, com GPU AMD/Intel pelo sysfs, VRAM por sysfs ou `nvidia-smi`, temperatura da CPU pelo `psutil` e discos filtrados (sem snap, containers, EFI e subvolumes repetidos).
+- **Versão Linux (CachyOS, EndeavourOS, Arch e Wayland)**: o overlay roda pelo XWayland, com GPU AMD/Intel pelo sysfs, VRAM por sysfs ou `nvidia-smi`, temperatura da CPU pelo `psutil` e discos filtrados (sem snap, containers, EFI e subvolumes repetidos).
 - Instalação por usuário no Linux: `packaging/linux/install.sh` cria atalho, entrada no menu e opção de iniciar com a sessão.
 - A release passa a trazer `SimplyMonitorGPU-Linux-<versão>` (arquivo único, sem instalação), gerado pelo CI Linux.
 - `tools/release.py` espera os dois workflows do evento `release` e confere os três assets.

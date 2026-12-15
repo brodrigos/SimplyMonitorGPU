@@ -490,17 +490,17 @@ def missing_x_libraries_message(error, binary, app_name, app_version):
             + "."
         )
         lines.append("")
-        lines.append("Instale no CachyOS/Arch:")
+        lines.append("Instale no CachyOS, EndeavourOS ou Arch:")
         lines.append(f"    sudo pacman -S {' '.join(packages)}")
     elif "tkinter" in str(error):
         lines.append("A janela não abriu: o Tk do Python não está instalado.")
         lines.append("")
-        lines.append("Instale no CachyOS/Arch:")
+        lines.append("Instale no CachyOS, EndeavourOS ou Arch:")
         lines.append("    sudo pacman -S tk")
     else:
         lines.append("A janela não abriu: o Tk não achou as bibliotecas X do sistema.")
         lines.append("")
-        lines.append("Instale no CachyOS/Arch:")
+        lines.append("Instale no CachyOS, EndeavourOS ou Arch:")
         lines.append(f"    {X_LIBRARIES_COMMAND}")
     lines += [
         "",
