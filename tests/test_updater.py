@@ -42,7 +42,9 @@ def make_release(tag="v9.9.9", assets=None, body="- Notas.", html_url="https://e
 
 
 class FakeResponse(io.BytesIO):
-    pass
+    def __init__(self, data, headers=None):
+        super().__init__(data)
+        self.headers = headers or {}
 
 
 class PlanTests(unittest.TestCase):
@@ -213,6 +215,66 @@ class DownloadTests(unittest.TestCase):
         with self.assertRaises(OSError):
             updater.download("https://example/asset", self.path, "0" * 64, opener=opener)
         self.assertFalse(os.path.exists(self.path))
+
+    def test_download_reports_progress_with_content_length(self):
+        payload = b"x" * (updater.CHUNK_SIZE * 3 + 10)
+        digest = hashlib.sha256(payload).hexdigest()
+        size = len(payload)
+        seen = []
+
+        def opener(request, timeout=None):
+            return FakeResponse(payload, headers={"Content-Length": str(size)})
+
+        updater.download(
+            "https://example/asset",
+            self.path,
+            digest,
+            opener=opener,
+            progress=lambda done, total: seen.append((done, total)),
+        )
+        chunk = updater.CHUNK_SIZE
+        self.assertEqual(
+            [done for done, _ in seen], [0, chunk, 2 * chunk, 3 * chunk, size]
+        )
+        self.assertTrue(all(total == size for _, total in seen), seen)
+
+    def test_download_progress_total_is_zero_without_content_length(self):
+        payload = b"abc"
+        digest = hashlib.sha256(payload).hexdigest()
+        seen = []
+        updater.download(
+            "https://example/asset",
+            self.path,
+            digest,
+            opener=self.opener_for(payload),
+            progress=lambda done, total: seen.append((done, total)),
+        )
+        self.assertEqual(seen, [(0, 0), (3, 0)])
+
+    def test_progress_callback_error_does_not_break_download(self):
+        payload = b"conteudo " * 100
+        digest = hashlib.sha256(payload).hexdigest()
+
+        def bad_progress(done, total):
+            raise RuntimeError("janela sumiu")
+
+        updater.download(
+            "https://example/asset",
+            self.path,
+            digest,
+            opener=self.opener_for(payload),
+            progress=bad_progress,
+        )
+        with open(self.path, "rb") as handle:
+            self.assertEqual(handle.read(), payload)
+
+    def test_progress_text_and_percent(self):
+        mb = 1024 * 1024
+        self.assertEqual(updater.progress_text(0, 20 * mb), "0,0 MB / 20,0 MB (0%)")
+        self.assertEqual(updater.progress_text(13 * mb, 20 * mb), "13,0 MB / 20,0 MB (65%)")
+        self.assertEqual(updater.progress_text(mb // 2, 0), "0,5 MB baixados")
+        self.assertIsNone(updater.progress_percent(10, 0))
+        self.assertEqual(updater.progress_percent(30, 10), 100)
 
 
 class InstallTests(unittest.TestCase):

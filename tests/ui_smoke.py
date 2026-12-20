@@ -169,6 +169,25 @@ def main():
     assert app.theme.key == "papel"
     app.quit_app()
 
+    # Progresso do download: janela com barra e texto em MB.
+    mb = 1024 * 1024
+    app = make_app({})
+    app._show_download_progress("9.9.9")
+    app.root.update()
+    assert app._progress_window is not None
+    app._update_download_progress(5 * mb, 20 * mb)
+    app.root.update()
+    assert float(app._progress_bar["value"]) == 25.0, app._progress_bar["value"]
+    assert app._progress_label.cget("text") == "5,0 MB / 20,0 MB (25%)", app._progress_label.cget("text")
+    app._update_download_progress(mb, 0)  # sem Content-Length
+    assert float(app._progress_bar["value"]) == 0.0
+    assert app._progress_label.cget("text") == "1,0 MB baixados", app._progress_label.cget("text")
+    app._close_download_progress()
+    app.root.update()
+    assert app._progress_window is None
+    app._update_download_progress(mb, 20 * mb)  # atrasado: janela já fechou, não falha
+    app.quit_app()
+
     print(
         f"UI smoke test OK ({sys.platform}) - alturas: {heights}, "
         f"temas: {len(themes.keys())}"

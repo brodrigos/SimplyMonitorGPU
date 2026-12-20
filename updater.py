@@ -133,22 +133,66 @@ def plan_update(release, current, target, platform=None):
     }
 
 
-def download(url, destination, sha256, opener=urllib.request.urlopen, timeout=60):
+def progress_percent(done, total):
+    """Porcentagem inteira de 0 a 100, ou ``None`` se o total é desconhecido."""
+    if not total or total <= 0:
+        return None
+    return max(0, min(100, int(done * 100 / total)))
+
+
+def progress_text(done, total):
+    """Texto curto do download em pt-BR: ``12,5 / 20,0 MB (62%)``."""
+    def megabytes(value):
+        return f"{value / (1024 * 1024):.1f}".replace(".", ",") + " MB"
+
+    if total and total > 0:
+        return f"{megabytes(done)} / {megabytes(total)} ({progress_percent(done, total)}%)"
+    return f"{megabytes(done)} baixados"
+
+
+def _response_total(response):
+    """Tamanho anunciado em ``Content-Length``, ou 0 se não vier."""
+    headers = getattr(response, "headers", None)
+    try:
+        value = int(headers.get("Content-Length") or 0) if headers is not None else 0
+    except (TypeError, ValueError):
+        value = 0
+    return value if value > 0 else 0
+
+
+def _report_progress(progress, done, total):
+    """Avisa o progresso; um erro no aviso (interface) não derruba o download."""
+    if progress is None:
+        return
+    try:
+        progress(done, total)
+    except Exception:
+        pass
+
+
+def download(url, destination, sha256, opener=urllib.request.urlopen, timeout=60, progress=None):
     """Baixa ``url`` para ``destination`` e confere o sha256.
 
     Em qualquer falha (rede, escrita ou hash diferente) o arquivo parcial é
     apagado e a exceção sobe: nunca sobra um binário não conferido no lugar.
+    ``progress(done, total)`` é chamado a cada bloco; ``total`` é 0 quando o
+    servidor não informa o tamanho.
     """
     request = urllib.request.Request(url, headers={"User-Agent": _user_agent()})
     digest = hashlib.sha256()
+    done = 0
     try:
         with opener(request, timeout=timeout) as response, open(destination, "wb") as out:
+            total = _response_total(response)
+            _report_progress(progress, done, total)
             while True:
                 chunk = response.read(CHUNK_SIZE)
                 if not chunk:
                     break
                 digest.update(chunk)
                 out.write(chunk)
+                done += len(chunk)
+                _report_progress(progress, done, total)
         got = digest.hexdigest()
         if got != str(sha256).lower():
             raise UpdateError(

@@ -43,7 +43,7 @@ if _wants_version(sys.argv[1:]):
 try:
     import tkinter as tk
     from tkinter import font as tkfont
-    from tkinter import messagebox
+    from tkinter import messagebox, ttk
 except ImportError as error:
     # O Tk carrega libxcb/libX11 do sistema: sem elas o import falha antes da
     # janela existir, então o aviso vai para o terminal em vez de um diálogo.
@@ -175,6 +175,9 @@ class SystemMonitorOverlay:
         self.vram_used_gb = 0.0
         self.tray = None
         self._updating = False
+        self._progress_window = None
+        self._progress_bar = None
+        self._progress_label = None
 
         self.root = tk.Tk()
         self.font_family = FONT
@@ -701,7 +704,7 @@ class SystemMonitorOverlay:
         )
         try:
             icon = pystray.Icon(
-                "SimplyMonitorGPU", image, f"{version.APP_NAME} {version.__version__}", menu
+                "SimplyMonitorGPU", image, self._tray_default_title(), menu
             )
             threading.Thread(target=icon.run, daemon=True, name="tray").start()
         except Exception:
@@ -792,15 +795,110 @@ class SystemMonitorOverlay:
             name="update-download",
         ).start()
 
+    def _tray_default_title(self):
+        return f"{version.APP_NAME} {version.__version__}"
+
+    def _set_tray_title(self, text):
+        if self.tray is None:
+            return
+        try:
+            self.tray.title = text
+        except Exception:
+            pass
+
+    def _show_download_progress(self, plan_version):
+        """Janela pequena com barra de progresso: o download tem ~20 MB."""
+        self._close_download_progress()
+        theme = self.theme
+        window = tk.Toplevel(self.root)
+        window.title(f"Atualização {version.APP_NAME}")
+        window.resizable(False, False)
+        window.configure(bg=theme.bg)
+        try:
+            window.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        # Fechar a janela não cancela o download: ignora o botão de fechar.
+        window.protocol("WM_DELETE_WINDOW", lambda: None)
+
+        tk.Label(
+            window,
+            text=f"Baixando a versão {plan_version}...",
+            font=(self.font_family, self.font_size + 1, "bold"),
+            fg=theme.text,
+            bg=theme.bg,
+        ).pack(padx=self.px(18), pady=(self.px(14), self.px(6)))
+
+        bar = ttk.Progressbar(
+            window, mode="determinate", maximum=100, length=self.px(280)
+        )
+        bar.pack(padx=self.px(18), pady=self.px(6))
+
+        label = tk.Label(
+            window,
+            text=updater.progress_text(0, 0),
+            font=(self.font_family, self.font_size),
+            fg=theme.muted,
+            bg=theme.bg,
+        )
+        label.pack(padx=self.px(18), pady=(0, self.px(14)))
+
+        window.update_idletasks()
+        x = max(0, (window.winfo_screenwidth() - window.winfo_reqwidth()) // 2)
+        y = max(0, (window.winfo_screenheight() - window.winfo_reqheight()) // 2)
+        window.geometry(f"+{x}+{y}")
+
+        self._progress_window = window
+        self._progress_bar = bar
+        self._progress_label = label
+        self._update_download_progress(0, 0)
+
+    def _update_download_progress(self, done, total):
+        if self._progress_window is None:
+            return
+        percent = updater.progress_percent(done, total)
+        try:
+            self._progress_bar["value"] = percent if percent is not None else 0
+            self._progress_label.config(text=updater.progress_text(done, total))
+        except tk.TclError:
+            return
+        if percent is None:
+            text = f"{self._tray_default_title()} — baixando atualização"
+        else:
+            text = f"{self._tray_default_title()} — baixando atualização {percent}%"
+        self._set_tray_title(text)
+
+    def _close_download_progress(self):
+        window = self._progress_window
+        self._progress_window = None
+        self._progress_bar = None
+        self._progress_label = None
+        if window is not None:
+            try:
+                window.destroy()
+            except tk.TclError:
+                pass
+        self._set_tray_title(self._tray_default_title())
+
+    def _download_progress(self, done, total):
+        """Chamado pela thread do download; a interface só muda na thread do Tk."""
+        self._ui(lambda: self._update_download_progress(done, total))
+
     def _download_update(self, plan, target):
         directory = os.path.dirname(os.path.abspath(target["path"])) or "."
         downloaded = None
+        self._ui(lambda: self._show_download_progress(plan["version"]))
         try:
             handle, downloaded = tempfile.mkstemp(
                 prefix=".SimplyMonitorGPU-update-", dir=directory
             )
             os.close(handle)
-            updater.download(plan["url"], downloaded, plan["sha256"])
+            updater.download(
+                plan["url"],
+                downloaded,
+                plan["sha256"],
+                progress=self._download_progress,
+            )
             if target["kind"] == "exe":
                 updater.launch_windows_update(target["path"], downloaded)
             else:
@@ -814,12 +912,18 @@ class SystemMonitorOverlay:
                 except OSError:
                     pass
             self._updating = False
-            self._ui(lambda: messagebox.showinfo(
-                "Atualização falhou",
-                f"Não foi possível atualizar para a {plan['version']}:\n{error}\n\n"
-                f"Baixe manualmente em {plan['html_url']}",
-                parent=self.root,
-            ))
+            detail = str(error)
+
+            def failed():
+                self._close_download_progress()
+                messagebox.showinfo(
+                    "Atualização falhou",
+                    f"Não foi possível atualizar para a {plan['version']}:\n{detail}\n\n"
+                    f"Baixe manualmente em {plan['html_url']}",
+                    parent=self.root,
+                )
+
+            self._ui(failed)
             return
 
         # O helper (PowerShell no Windows, sh no Linux) espera este processo

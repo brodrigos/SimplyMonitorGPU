@@ -17,7 +17,7 @@ Overlay flutuante e leve para Windows 10/11 e Linux (CachyOS, EndeavourOS, Arch 
 - **Lembra tema e posição** — a janela reabre onde você deixou, sempre dentro dos monitores conectados.
 - **Ícone na bandeja** — dá para ocultar o overlay e continuar medindo; **Mostrar** traz de volta.
 - **Instância única** — abrir o executável de novo não cria um segundo overlay.
-- **Atualização automática** — ao abrir (e no menu **Verificar atualizações**), o app consulta a última release no GitHub e, se houver versão nova, baixa o arquivo da sua plataforma, confere o `sha256` e troca o executável, reiniciando o app.
+- **Atualização automática** — ao abrir (e no menu **Verificar atualizações**), o app consulta a última release no GitHub e, se houver versão nova, pergunta antes de baixar. Durante o download (~20 MB) uma janela pequena mostra a barra e os MB baixados, e o título do ícone da bandeja mostra a porcentagem; no fim o app confere o `sha256`, troca o executável e reinicia.
 - **Fechar pelo menu** — clique com o botão direito e escolha **Sair**.
 
 ## Requisitos
@@ -63,6 +63,8 @@ Cerca de 3 segundos depois de abrir, e quando você escolhe **Verificar atualiza
 - **Código-fonte** (`python monitorGPU.py`): não há executável para trocar; o app só avisa e oferece abrir a página de releases.
 
 A troca só acontece se o `sha256` do arquivo baixado bater com o que o GitHub informa para o asset da release; se a release não trouxer o hash, a atualização é recusada. A checagem automática fica silenciosa quando você já está na versão mais recente ou quando não há internet.
+
+Durante o download (cerca de 20 MB) aparece uma janela pequena com a barra de progresso e o texto `12,5 / 20,0 MB (62%)`, e o título do ícone da bandeja mostra `SimplyMonitorGPU <versão> — baixando atualização 62%`. O download roda numa thread separada, então o overlay continua atualizando CPU, RAM, GPU e discos normalmente, e a janela de progresso fica por cima das outras.
 
 ## Linux (CachyOS, EndeavourOS, Arch e Wayland)
 
