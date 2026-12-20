@@ -323,6 +323,11 @@ docs/screenshot.png               Screenshot usado neste README
 
 [MIT](LICENSE) © 2026 brodrigos.
 
+## Release v1.0.8
+
+- **Build do AppImage reproduzível**: `packaging/linux/build_appimage.sh` fixa o `appimagetool` 1.9.1 e o runtime tipo 2 na versão `20251108` (passado por `--runtime-file`), em vez de baixar do canal `continuous`. `APPIMAGETOOL` e `APPIMAGE_RUNTIME` continuam aceitando arquivos locais.
+- Sem mudanças de comportamento do app em relação à v1.0.7: CPU, RAM, GPU, VRAM, discos, bandeja, XWayland/X11, aviso de biblioteca ausente e suporte a CachyOS/EndeavourOS/Arch seguem iguais.
+
 ## Release v1.0.7
 
 - **AppImage**: novo anexo `SimplyMonitorGPU-<versão>-x86_64.AppImage`, gerado por `packaging/linux/build_appimage.sh` com `AppRun`, ícone e entrada `.desktop`; roda no EndeavourOS/Arch com `fuse2` (ou com `--appimage-extract-and-run`) e leva Python, Tk e bibliotecas X embutidos.
