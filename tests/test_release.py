@@ -126,6 +126,7 @@ class AssetNameTests(unittest.TestCase):
                 "SimplyMonitorGPU-Setup-1.0.3.exe",
                 "SimplyMonitorGPU-Portable-1.0.3.exe",
                 "SimplyMonitorGPU-Linux-1.0.3",
+                "SimplyMonitorGPU-1.0.3-x86_64.AppImage",
             ),
         )
 

@@ -35,7 +35,8 @@ Baixe na página de [releases](https://github.com/brodrigos/SimplyMonitorGPU/rel
 | --- | --- |
 | `SimplyMonitorGPU-Setup-<versão>.exe` — ex.: `SimplyMonitorGPU-Setup-1.0.3.exe` | Instalador (atalhos, desinstalador e opção de iniciar com o Windows). |
 | `SimplyMonitorGPU-Portable-<versão>.exe` — ex.: `SimplyMonitorGPU-Portable-1.0.3.exe` | Executável portátil, sem instalação. |
-| `SimplyMonitorGPU-Linux-<versão>` — ex.: `SimplyMonitorGPU-Linux-1.0.5` | Executável único para Linux (x86-64), sem instalação; usa as bibliotecas X do sistema. |
+| `SimplyMonitorGPU-Linux-<versão>` — ex.: `SimplyMonitorGPU-Linux-1.0.5` | Executável único para Linux (x86-64), sem instalação; já leva Tk e bibliotecas X embutidos. |
+| `SimplyMonitorGPU-<versão>-x86_64.AppImage` — ex.: `SimplyMonitorGPU-1.0.7-x86_64.AppImage` | AppImage para Linux (x86-64) com o mesmo binário, ícone e atalho de menu; precisa de FUSE 2. |
 
 O nome dos arquivos anexados na release sempre traz a versão, então dá para guardar builds antigos na mesma pasta sem dúvida.
 
@@ -67,6 +68,24 @@ cd SimplyMonitorGPU
 ./packaging/linux/install.sh --autostart  # e abre junto com a sessão
 ```
 
+### AppImage
+
+Para rodar sem instalar nada (nem depender do Python do sistema), use o AppImage da release. Ele leva o Python, o Tk e as bibliotecas X embutidos (`libxcb`, `libX11`, …) e só precisa de FUSE 2:
+
+```bash
+sudo pacman -S fuse2   # só uma vez, se o AppImage reclamar de FUSE
+chmod +x SimplyMonitorGPU-1.0.7-x86_64.AppImage
+./SimplyMonitorGPU-1.0.7-x86_64.AppImage
+```
+
+Sem FUSE 2 (ou em contêiner), rode extraindo na hora:
+
+```bash
+./SimplyMonitorGPU-1.0.7-x86_64.AppImage --appimage-extract-and-run
+```
+
+O AppImage usa o mesmo XWayland do binário comum e aceita os mesmos argumentos (`--version`/`-V`).
+
 Dependências (o script avisa se faltar alguma):
 
 ```bash
@@ -84,7 +103,7 @@ O que vem de onde:
 - **Discos** — uma linha por unidade montada (`/`, `home`, `SSD`, …). Ficam de fora tmpfs, snap, containers, a partição EFI e subvolumes repetidos do mesmo disco.
 - **Bandeja** — opcional: sem GTK/AppIndicator o app abre sem ícone, e o menu continua no botão direito.
 
-A release também traz o executável `SimplyMonitorGPU-Linux-<versão>`, gerado pelo CI. Ele é um arquivo só, mas **não é estático**: o Tk usa as bibliotecas X do sistema (`libxcb`, `libX11`, `libXext`, `libXrender`, `libXft`, `libXss`). No CachyOS e no EndeavourOS com KDE elas já vêm instaladas; num sistema mínimo, instale:
+A release também traz o executável `SimplyMonitorGPU-Linux-<versão>`, gerado pelo CI. Ele é um arquivo só e já leva o Tk e as bibliotecas X embutidos (`libxcb`, `libX11`, `libXext`, `libXrender`, `libXft`, `libXss`), então não depende do `tk` do sistema. O AppImage `SimplyMonitorGPU-<versão>-x86_64.AppImage` é o mesmo binário com ícone, entrada `.desktop` e `AppRun`. Se algo ainda faltar num sistema muito mínimo, instale:
 
 ```bash
 sudo pacman -S tk libxcb libx11 libxext libxrender libxft libxss
@@ -202,7 +221,7 @@ O workflow do Windows executa:
 8. verificação dos recursos de versão do `.exe` e do instalador — o build falha se algum não bater com a tag;
 9. upload dos artefatos e, em releases, anexo automático dos arquivos à release.
 
-O workflow do Linux roda os mesmos testes, o smoke da interface sob Xvfb, confere a tag contra `version.py` e gera `SimplyMonitorGPU-Linux-<versão>`; em release, anexa o arquivo.
+O workflow do Linux roda os mesmos testes, o smoke da interface sob Xvfb, confere a tag contra `version.py`, gera `SimplyMonitorGPU-Linux-<versão>`, confere que `libtk8.6.so`, `libX11.so.6` e `libxcb.so.1` estão embutidos, empacota o `SimplyMonitorGPU-<versão>-x86_64.AppImage` com `packaging/linux/build_appimage.sh` e roda o AppImage com `--version`; em release, anexa os dois arquivos.
 
 Para reproduzir localmente no Windows:
 
@@ -251,7 +270,7 @@ O que o script faz:
 3. commita, faz push e cria a release apontando para o commit enviado;
 4. espera o workflow do evento `release` e mostra o passo que falhou, se houver;
 5. espera os **dois** workflows do evento `release` (Windows e Linux) e falha se algum não rodar;
-6. baixa os três assets, compara o `sha256` com o digest da API e confere `FileVersion`/`ProductVersion` dos `.exe` com a versão da tag.
+6. baixa os quatro assets, compara o `sha256` com o digest da API e confere `FileVersion`/`ProductVersion` dos `.exe` com a versão da tag.
 
 Ele nunca força nada: se a tag já existir, se o CI falhar ou se algum binário reportar outra versão, o script para com erro em vez de reescrever histórico.
 
@@ -298,7 +317,7 @@ docs/screenshot.png               Screenshot usado neste README
 - Temperatura de CPU depende de LibreHardwareMonitor/OpenHardwareMonitor; sem eles a linha mostra apenas o uso.
 - A lista considera unidades locais retornadas pelo `psutil` (`all=False`); unidades de CD-ROM são ignoradas.
 - O app não possui tela de configuração; tema e posição são as únicas preferências, e o restante das cores/tamanhos está em `themes.py` e no código.
-- No Linux é preciso XWayland e as bibliotecas X do sistema (`libxcb`, `libX11`, `libXext`, `libXrender`, `libXft`, `libXss`): o Tk não tem backend Wayland. A bandeja depende de GTK/AppIndicator.
+- No Linux é preciso XWayland (o Tk não tem backend Wayland); as bibliotecas X (`libxcb`, `libX11`, `libXext`, `libXrender`, `libXft`, `libXss`) vão embutidas no binário e no AppImage. A bandeja depende de GTK/AppIndicator.
 
 ## Licença
 

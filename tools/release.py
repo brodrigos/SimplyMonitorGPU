@@ -75,6 +75,7 @@ def expected_assets(version):
         f"SimplyMonitorGPU-Setup-{version}.exe",
         f"SimplyMonitorGPU-Portable-{version}.exe",
         f"SimplyMonitorGPU-Linux-{version}",
+        f"SimplyMonitorGPU-{version}-x86_64.AppImage",
     )
 
 
@@ -405,8 +406,8 @@ def verify_assets(slug, version, timeout, interval):
                 if not product_ok:
                     problems.append(f"{name}: ProductVersion {versions.get('ProductVersion')!r} != {version}.0")
             else:
-                # Binário Linux (ELF) não tem recurso de versão; o CI confere
-                # ``--version`` antes de anexar.
+                # Binário Linux (ELF) e AppImage não têm recurso de versão; o
+                # CI confere ``--version`` antes de anexar.
                 print(f"  {name}: {os.path.getsize(target)} B | sha256 {'ok' if digest_ok else 'DIFERENTE'}")
             if not digest_ok:
                 problems.append(f"{name}: sha256 {digest} != {expected}")
@@ -485,7 +486,7 @@ def main(argv=None):
             print(f"  3. commit: {message!r}")
             print(f"  4. push para {args.branch} e release {tag} ({name})")
             print("  5. aguardar os dois workflows do evento 'release' (Windows e Linux)")
-            print("  6. baixar os 3 assets e conferir hash + versão embutida")
+            print("  6. baixar os 4 assets e conferir hash + versão embutida")
             return 0
 
         check_preconditions(args.branch, version)

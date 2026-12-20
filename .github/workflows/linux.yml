@@ -35,7 +35,7 @@ jobs:
       - name: Install Tkinter and Xvfb
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-tk python3-venv xvfb
+          sudo apt-get install -y python3-tk python3-venv xvfb libxcb1
 
       - name: Create environment
         run: |
@@ -55,15 +55,39 @@ jobs:
         run: |
           pyinstaller --noconfirm --clean --onefile --name monitorGPU-linux \
             --add-data "assets/icon.png:assets" \
+            --add-binary "/usr/lib/x86_64-linux-gnu/libxcb.so.1:." \
             --hidden-import PIL.Image \
             monitorGPU.py
           version=$(python -c "import version; print(version.__version__)")
           cp dist/monitorGPU-linux "dist/SimplyMonitorGPU-Linux-$version"
 
+      - name: Check bundled X libraries
+        run: |
+          listing=$(pyi-archive_viewer -l dist/monitorGPU-linux)
+          for lib in libtk8.6.so libX11.so.6 libxcb.so.1; do
+            if ! grep -q "'$lib'" <<<"$listing"; then
+              echo "::error::falta $lib dentro do binario"
+              exit 1
+            fi
+          done
+          echo "bibliotecas X embutidas: ok"
+
       - name: Check the binary reports the version
         run: |
           version=$(python -c "import version; print(version.__version__)")
           got=$(./"dist/SimplyMonitorGPU-Linux-$version" --version)
+          echo "$got"
+          test "$got" = "SimplyMonitorGPU $version"
+
+      - name: Build AppImage
+        run: |
+          version=$(python -c "import version; print(version.__version__)")
+          ./packaging/linux/build_appimage.sh "dist/SimplyMonitorGPU-Linux-$version" "$version" dist
+
+      - name: Check the AppImage reports the version
+        run: |
+          version=$(python -c "import version; print(version.__version__)")
+          got=$(APPIMAGE_EXTRACT_AND_RUN=1 "./dist/SimplyMonitorGPU-$version-x86_64.AppImage" --version)
           echo "$got"
           test "$got" = "SimplyMonitorGPU $version"
 
@@ -73,7 +97,9 @@ jobs:
         with:
           name: SimplyMonitorGPU-Linux
           if-no-files-found: warn
-          path: dist/SimplyMonitorGPU-Linux-*
+          path: |
+            dist/SimplyMonitorGPU-Linux-*
+            dist/SimplyMonitorGPU-*-x86_64.AppImage
 
       - name: Attach assets to release
         if: github.event_name == 'release'
@@ -83,4 +109,5 @@ jobs:
           version=$(python -c "import version; print(version.__version__)")
           gh release upload "${{ github.event.release.tag_name }}" \
             "dist/SimplyMonitorGPU-Linux-$version" \
+            "dist/SimplyMonitorGPU-$version-x86_64.AppImage" \
             --clobber
