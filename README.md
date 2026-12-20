@@ -337,6 +337,12 @@ docs/screenshot.png               Screenshot usado neste README
 
 [MIT](LICENSE) © 2026 brodrigos.
 
+## Release v1.0.10
+
+- **Progresso do download na atualização automática**: durante o download (~20 MB) uma janela pequena mostra a versão que está sendo baixada, uma barra de progresso e o texto `5,0 / 20,0 MB (31%)`. O título do ícone da bandeja também mostra `SimplyMonitorGPU <versão> — baixando atualização 31%`.
+- O download continua numa thread separada: overlay e bandeja seguem responsivos, e a janela de progresso fica por cima. Se o servidor não informar o tamanho, a janela mostra só os MB baixados.
+- `updater.download()` ganhou o parâmetro opcional `progress(done, total)` e as funções `progress_percent`/`progress_text`; novos testes em `tests/test_updater.py` e checagem da janela em `tests/ui_smoke.py`.
+
 ## Release v1.0.9
 
 - **Atualização automática**: ao abrir (cerca de 3 s depois) e no menu **Verificar atualizações**, o app consulta a última release do GitHub e, se houver versão nova, pergunta se pode baixar e atualizar agora.
