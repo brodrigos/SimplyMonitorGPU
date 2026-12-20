@@ -43,6 +43,8 @@ monitorGPU.SystemMonitorOverlay.get_total_vram_gb = lambda self: 8.0
 monitorGPU.SystemMonitorOverlay.poll_cpu_temp = lambda self: None
 monitorGPU.SystemMonitorOverlay.poll_vram_total = lambda self: None
 monitorGPU.SystemMonitorOverlay.poll_gpu = lambda self: None
+# Evita consultar o GitHub durante o teste.
+monitorGPU.SystemMonitorOverlay.auto_check_update = lambda self: None
 
 fake_disks = {}
 monitorGPU.SystemMonitorOverlay.get_local_disks = lambda self: dict(fake_disks)

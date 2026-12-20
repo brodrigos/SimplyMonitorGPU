@@ -1,13 +1,11 @@
 """SimplyMonitorGPU - overlay flutuante de CPU, RAM, GPU, VRAM e discos."""
 
 import ctypes
-import json
 import os
 import sys
 import tempfile
 import threading
 import time
-import urllib.request
 import webbrowser
 from collections import deque
 
@@ -16,6 +14,7 @@ import psutil
 import settings
 import system_info
 import themes
+import updater
 import version
 
 
@@ -58,10 +57,10 @@ except ImportError as error:
 FONT = "Segoe UI" if sys.platform == "win32" else "TkDefaultFont"
 DISK_RESCAN_MS = 5000
 UPDATE_INTERVAL_MS = 1000
+AUTO_UPDATE_CHECK_MS = 3000
 HISTORY_LEN = 60
 CPU_TEMP_INTERVAL_S = 15
 MUTEX_NAME = "Local\\SimplyMonitorGPU-single-instance"
-RELEASES_API = "https://api.github.com/repos/brodrigos/SimplyMonitorGPU/releases/latest"
 
 BASE_METRICS = [(key, key) for key in themes.METRIC_KEYS]
 
@@ -175,6 +174,7 @@ class SystemMonitorOverlay:
         self.gpu_temp = 0.0
         self.vram_used_gb = 0.0
         self.tray = None
+        self._updating = False
 
         self.root = tk.Tk()
         self.font_family = FONT
@@ -213,6 +213,7 @@ class SystemMonitorOverlay:
 
         self.update_ui()
         self.root.after(DISK_RESCAN_MS, self.rescan_disks)
+        self.root.after(AUTO_UPDATE_CHECK_MS, self.auto_check_update)
 
     # --- janela -----------------------------------------------------------
 
@@ -707,49 +708,123 @@ class SystemMonitorOverlay:
             return None
         return icon
 
-    def check_for_update(self):
+    # --- atualização ------------------------------------------------------
+
+    def _ui(self, callback):
+        """Agenda ``callback`` na thread do Tk (o worker só usa a rede)."""
+        try:
+            self.root.after(0, callback)
+        except tk.TclError:
+            pass
+
+    def auto_check_update(self):
+        """Consulta a última release ao abrir, sem incomodar se não houver novidade."""
+        if self.running:
+            self.check_for_update(silent=True)
+
+    def check_for_update(self, silent=False):
+        if self._updating:
+            return
         current = version.__version__
 
         def worker():
-            message = None
-            newer = False
             try:
-                request = urllib.request.Request(
-                    RELEASES_API,
-                    headers={"User-Agent": f"{version.APP_NAME}/{current}"},
-                )
-                with urllib.request.urlopen(request, timeout=8) as response:
-                    data = json.load(response)
-                latest = system_info.tag_version(data.get("tag_name") or "")
-                if not latest:
-                    raise ValueError("release sem tag")
-                newer = system_info.is_newer(latest, current)
-                if newer:
-                    message = (
-                        f"Nova versão disponível: {latest}\n"
-                        f"Você está na {current}.\n\n"
-                        f"Abrir a página de releases?"
-                    )
-                else:
-                    message = f"Você está na versão mais recente ({current})."
+                release = updater.fetch_latest()
+                latest = updater.release_version(release)
             except Exception:
-                message = (
-                    "Não foi possível consultar o GitHub agora.\n"
-                    f"Você está na versão {current}."
-                )
+                if not silent:
+                    self._ui(lambda: messagebox.showinfo(
+                        "Verificar atualizações",
+                        "Não foi possível consultar o GitHub agora.\n"
+                        f"Você está na versão {current}.",
+                        parent=self.root,
+                    ))
+                return
 
-            def show(msg=message, can_open=newer):
-                if can_open and messagebox.askyesno("Verificar atualizações", msg, parent=self.root):
-                    webbrowser.open(version.REPO_URL + "/releases/latest")
-                else:
-                    messagebox.showinfo("Verificar atualizações", msg, parent=self.root)
+            if not system_info.is_newer(latest, current):
+                if not silent:
+                    self._ui(lambda: messagebox.showinfo(
+                        "Verificar atualizações",
+                        f"Você está na versão mais recente ({current}).",
+                        parent=self.root,
+                    ))
+                return
 
-            try:
-                self.root.after(0, show)
-            except tk.TclError:
-                pass
+            self._ui(lambda: self._prompt_update(release, latest, current))
 
         threading.Thread(target=worker, daemon=True, name="update-check").start()
+
+    def _prompt_update(self, release, latest, current):
+        target = updater.detect_target()
+        if target is None:
+            if messagebox.askyesno(
+                "Verificar atualizações",
+                f"Nova versão disponível: {latest}\n"
+                f"Você está na {current}.\n\n"
+                "Esta cópia roda pelo código-fonte; use git pull ou baixe a release.\n\n"
+                "Abrir a página de releases?",
+                parent=self.root,
+            ):
+                webbrowser.open(f"{version.REPO_URL}/releases/latest")
+            return
+
+        try:
+            plan = updater.plan_update(release, current, target)
+        except updater.UpdateError as error:
+            messagebox.showinfo("Verificar atualizações", str(error), parent=self.root)
+            return
+        if plan is None:
+            return
+
+        if not messagebox.askyesno(
+            "Atualização disponível",
+            f"Nova versão {plan['version']} disponível (você está na {current}).\n\n"
+            "Baixar e atualizar agora? O app vai reiniciar no fim.",
+            parent=self.root,
+        ):
+            return
+
+        self._updating = True
+        threading.Thread(
+            target=self._download_update,
+            args=(plan, target),
+            daemon=True,
+            name="update-download",
+        ).start()
+
+    def _download_update(self, plan, target):
+        directory = os.path.dirname(os.path.abspath(target["path"])) or "."
+        downloaded = None
+        try:
+            handle, downloaded = tempfile.mkstemp(
+                prefix=".SimplyMonitorGPU-update-", dir=directory
+            )
+            os.close(handle)
+            updater.download(plan["url"], downloaded, plan["sha256"])
+            if target["kind"] == "exe":
+                updater.launch_windows_update(target["path"], downloaded)
+            else:
+                updater.install_linux(target["path"], downloaded)
+                downloaded = None  # já está no lugar do executável em uso
+                updater.launch_linux_restart(target["path"])
+        except Exception as error:
+            if downloaded:
+                try:
+                    os.unlink(downloaded)
+                except OSError:
+                    pass
+            self._updating = False
+            self._ui(lambda: messagebox.showinfo(
+                "Atualização falhou",
+                f"Não foi possível atualizar para a {plan['version']}:\n{error}\n\n"
+                f"Baixe manualmente em {plan['html_url']}",
+                parent=self.root,
+            ))
+            return
+
+        # O helper (PowerShell no Windows, sh no Linux) espera este processo
+        # sair para abrir o executável novo.
+        self._ui(self.quit_app)
 
     def about(self):
         messagebox.showinfo(
@@ -801,6 +876,10 @@ def main(argv=None):
             f"{version.APP_NAME} {version.__version__}",
         )
         return 0
+
+    if getattr(sys, "frozen", False):
+        # Sobra da atualização anterior no Windows: o exe antigo vira .old.
+        updater.cleanup_leftover(sys.executable)
 
     try:
         app = SystemMonitorOverlay(enable_tray=True)

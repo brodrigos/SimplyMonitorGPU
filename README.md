@@ -17,7 +17,7 @@ Overlay flutuante e leve para Windows 10/11 e Linux (CachyOS, EndeavourOS, Arch 
 - **Lembra tema e posição** — a janela reabre onde você deixou, sempre dentro dos monitores conectados.
 - **Ícone na bandeja** — dá para ocultar o overlay e continuar medindo; **Mostrar** traz de volta.
 - **Instância única** — abrir o executável de novo não cria um segundo overlay.
-- **Verificação de atualização** — item no menu que consulta a última release no GitHub.
+- **Atualização automática** — ao abrir (e no menu **Verificar atualizações**), o app consulta a última release no GitHub e, se houver versão nova, baixa o arquivo da sua plataforma, confere o `sha256` e troca o executável, reiniciando o app.
 - **Fechar pelo menu** — clique com o botão direito e escolha **Sair**.
 
 ## Requisitos
@@ -52,6 +52,17 @@ O instalador é **por usuário** (não pede administrador) e oferece:
 ### Por que não um serviço do Windows?
 
 Um serviço do Windows roda na **Sessão 0**, isolada, sem acesso à área de trabalho do usuário. Um overlay gráfico iniciado como serviço ficaria invisível. Por isso o instalador registra a inicialização **no logon do usuário**, que é o equivalente funcional correto para um app de bandeja/overlay: ele abre junto com o Windows, sem exigir interação.
+
+## Atualização automática
+
+Cerca de 3 segundos depois de abrir, e quando você escolhe **Verificar atualizações** no menu, o app consulta a última release do GitHub. Se houver uma versão mais nova, ele pergunta se pode baixar e atualizar agora:
+
+- **Windows**: baixa `SimplyMonitorGPU-Portable-<versão>.exe`, confere o `sha256` e, ao fechar, um script PowerShell troca o exe em uso pelo novo (instalado ou portátil, os dois usam `monitorGPU.exe`) e reabre o app.
+- **Linux (binário)**: baixa `SimplyMonitorGPU-Linux-<versão>`, confere o `sha256`, substitui o arquivo em uso e reabre o app.
+- **Linux (AppImage)**: baixa `SimplyMonitorGPU-<versão>-x86_64.AppImage`, confere o `sha256`, substitui o AppImage em uso e reabre o app. O arquivo precisa estar num diretório em que você possa escrever.
+- **Código-fonte** (`python monitorGPU.py`): não há executável para trocar; o app só avisa e oferece abrir a página de releases.
+
+A troca só acontece se o `sha256` do arquivo baixado bater com o que o GitHub informa para o asset da release; se a release não trouxer o hash, a atualização é recusada. A checagem automática fica silenciosa quando você já está na versão mais recente ou quando não há internet.
 
 ## Linux (CachyOS, EndeavourOS, Arch e Wayland)
 
@@ -318,6 +329,7 @@ docs/screenshot.png               Screenshot usado neste README
 - A lista considera unidades locais retornadas pelo `psutil` (`all=False`); unidades de CD-ROM são ignoradas.
 - O app não possui tela de configuração; tema e posição são as únicas preferências, e o restante das cores/tamanhos está em `themes.py` e no código.
 - No Linux é preciso XWayland (o Tk não tem backend Wayland); as bibliotecas X (`libxcb`, `libX11`, `libXext`, `libXrender`, `libXft`, `libXss`) vão embutidas no binário e no AppImage. A bandeja depende de GTK/AppIndicator.
+- A atualização automática só troca executável ou AppImage; rodando pelo código-fonte é preciso atualizar com `git pull`.
 
 ## Licença
 
