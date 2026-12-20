@@ -335,6 +335,14 @@ docs/screenshot.png               Screenshot usado neste README
 
 [MIT](LICENSE) © 2026 brodrigos.
 
+## Release v1.0.9
+
+- **Atualização automática**: ao abrir (cerca de 3 s depois) e no menu **Verificar atualizações**, o app consulta a última release do GitHub e, se houver versão nova, pergunta se pode baixar e atualizar agora.
+- **Windows**: baixa `SimplyMonitorGPU-Portable-<versão>.exe`, confere o `sha256` informado pela release e, ao fechar, um script PowerShell troca o exe em uso (instalado ou portátil) e reabre o app.
+- **Linux**: baixa `SimplyMonitorGPU-Linux-<versão>` ou `SimplyMonitorGPU-<versão>-x86_64.AppImage`, confere o `sha256`, substitui o arquivo em uso e reabre o app; o AppImage precisa estar num diretório em que você possa escrever.
+- Rodando pelo código-fonte nada é trocado: o app só avisa e abre a página de releases.
+- Novo módulo `updater.py`, com testes em `tests/test_updater.py`.
+
 ## Release v1.0.8
 
 - **Build do AppImage reproduzível**: `packaging/linux/build_appimage.sh` fixa o `appimagetool` 1.9.1 e o runtime tipo 2 na versão `20251108` (passado por `--runtime-file`), em vez de baixar do canal `continuous`. `APPIMAGETOOL` e `APPIMAGE_RUNTIME` continuam aceitando arquivos locais.
