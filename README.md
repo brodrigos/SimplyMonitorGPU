@@ -339,6 +339,14 @@ docs/screenshot.png               Screenshot usado neste README
 
 [MIT](LICENSE) © 2026 brodrigos.
 
+## Release v1.0.11
+
+- **Ícone novo para o app**: desenho novo (monitor com as barras de uso) gerado por `tools/make_icon.py` em `assets/icon.png` (1024x1024), `assets/icon.ico` com todos os tamanhos do Windows (16 a 256) e PNGs em `assets/icons/icon-<N>.png` (16 a 512).
+- **Windows**: o executável, o portátil, o instalador e os atalhos usam o novo `icon.ico`; a janela e o ícone da bandeja usam o PNG.
+- **Linux**: o AppImage agora traz o ícone em todos os tamanhos hicolor (16 a 512), `.DirIcon` e `simplymonitorgpu.png` na raiz, com `Icon=simplymonitorgpu` no `.desktop`; o `install.sh` instala o mesmo conjunto em `~/.local/share/icons/hicolor`. O binário e o AppImage levam o ícone, o pystray e o Pillow embutidos: a bandeja funciona com GTK/AppIndicator ou, sem ele, pelo backend Xorg (Xlib).
+- `install.sh` agora é executável (como o README manda usar), copia `updater.py` (faltava desde a v1.0.9) e avisa se faltar pystray; `requirements-linux.txt` inclui `pystray`.
+- CI Linux confere `assets/icon.png` e pystray embutidos no binário e o `.desktop`, `.DirIcon` e PNGs hicolor dentro do AppImage; testes novos em `tests/test_core.py`.
+
 ## Release v1.0.10
 
 - **Progresso do download na atualização automática**: durante o download (~20 MB) uma janela pequena mostra a versão que está sendo baixada, uma barra de progresso e o texto `5,0 / 20,0 MB (31%)`. O título do ícone da bandeja também mostra `SimplyMonitorGPU <versão> — baixando atualização 31%`.
