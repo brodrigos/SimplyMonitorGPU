@@ -50,11 +50,26 @@ trap 'rm -rf "$WORK"' EXIT
 
 APPDIR="$WORK/$APP_NAME.AppDir"
 DESKTOP="$APPDIR/usr/share/applications/simplymonitorgpu.desktop"
-ICON="$APPDIR/usr/share/icons/hicolor/1024x1024/apps/simplymonitorgpu.png"
+ICON_SIZE=256
+ICON="$APPDIR/usr/share/icons/hicolor/${ICON_SIZE}x${ICON_SIZE}/apps/simplymonitorgpu.png"
 
 mkdir -p "$APPDIR/usr/bin" "$(dirname "$DESKTOP")" "$(dirname "$ICON")"
 install -m755 "$BINARY" "$APPDIR/usr/bin/simplymonitorgpu"
-cp "$ROOT/assets/icon.png" "$ICON"
+
+# Um PNG por tamanho hicolor (16 a 512); sem assets/icons usa o icon.png 1024.
+if ls "$ROOT"/assets/icons/icon-*.png >/dev/null 2>&1; then
+  for file in "$ROOT"/assets/icons/icon-*.png; do
+    size=$(basename "$file" .png)
+    size=${size#icon-}
+    dir="$APPDIR/usr/share/icons/hicolor/${size}x${size}/apps"
+    mkdir -p "$dir"
+    cp "$file" "$dir/simplymonitorgpu.png"
+  done
+fi
+if [ ! -f "$ICON" ]; then
+  mkdir -p "$(dirname "$ICON")"
+  cp "$ROOT/assets/icon.png" "$ICON"
+fi
 
 cat > "$DESKTOP" <<EOF
 [Desktop Entry]
@@ -70,7 +85,7 @@ X-AppImage-Version=$VERSION
 EOF
 
 ln -s usr/share/applications/simplymonitorgpu.desktop "$APPDIR/simplymonitorgpu.desktop"
-ln -s usr/share/icons/hicolor/1024x1024/apps/simplymonitorgpu.png "$APPDIR/simplymonitorgpu.png"
+ln -s "usr/share/icons/hicolor/${ICON_SIZE}x${ICON_SIZE}/apps/simplymonitorgpu.png" "$APPDIR/simplymonitorgpu.png"
 ln -s simplymonitorgpu.png "$APPDIR/.DirIcon"
 
 cat > "$APPDIR/AppRun" <<'EOF'

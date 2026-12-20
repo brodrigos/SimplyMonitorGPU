@@ -57,6 +57,7 @@ jobs:
             --add-data "assets/icon.png:assets" \
             --add-binary "/usr/lib/x86_64-linux-gnu/libxcb.so.1:." \
             --hidden-import PIL.Image \
+            --collect-submodules pystray \
             monitorGPU.py
           version=$(python -c "import version; print(version.__version__)")
           cp dist/monitorGPU-linux "dist/SimplyMonitorGPU-Linux-$version"
@@ -64,13 +65,17 @@ jobs:
       - name: Check bundled X libraries
         run: |
           listing=$(pyi-archive_viewer -l dist/monitorGPU-linux)
-          for lib in libtk8.6.so libX11.so.6 libxcb.so.1; do
+          for lib in libtk8.6.so libX11.so.6 libxcb.so.1 assets/icon.png; do
             if ! grep -q "'$lib'" <<<"$listing"; then
               echo "::error::falta $lib dentro do binario"
               exit 1
             fi
           done
-          echo "bibliotecas X embutidas: ok"
+          if ! grep -q "pystray" <<<"$listing"; then
+            echo "::error::falta pystray (bandeja) dentro do binario"
+            exit 1
+          fi
+          echo "bibliotecas X, icone e bandeja embutidos: ok"
 
       - name: Check the binary reports the version
         run: |
@@ -90,6 +95,19 @@ jobs:
           got=$(APPIMAGE_EXTRACT_AND_RUN=1 "./dist/SimplyMonitorGPU-$version-x86_64.AppImage" --version)
           echo "$got"
           test "$got" = "SimplyMonitorGPU $version"
+
+      - name: Check the AppImage icon and desktop entry
+        run: |
+          version=$(python -c "import version; print(version.__version__)")
+          mkdir -p appimage-check && cd appimage-check
+          "../dist/SimplyMonitorGPU-$version-x86_64.AppImage" --appimage-extract >/dev/null
+          test -f squashfs-root/simplymonitorgpu.desktop
+          grep -q '^Icon=simplymonitorgpu$' squashfs-root/simplymonitorgpu.desktop
+          for size in 16 32 48 128 256 512; do
+            test -s "squashfs-root/usr/share/icons/hicolor/${size}x${size}/apps/simplymonitorgpu.png"
+          done
+          test -L squashfs-root/.DirIcon
+          echo "icone hicolor e .desktop do AppImage: ok"
 
       - name: Upload build artifacts
         if: always()

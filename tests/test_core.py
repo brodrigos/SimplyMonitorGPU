@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import sys
 import tempfile
 import unittest
@@ -347,6 +348,62 @@ class ReleaseConsistencyTests(unittest.TestCase):
 
     def test_version_file_is_valid_python(self):
         compile(make_version_files.render(), "<version-file>", "exec")
+
+
+class IconTests(unittest.TestCase):
+    """O ícone precisa existir em todos os formatos usados no Windows e no Linux."""
+
+    def read(self, relative):
+        with open(os.path.join(ROOT, relative), "rb") as handle:
+            return handle.read()
+
+    def test_png_is_1024_square(self):
+        data = self.read(os.path.join("assets", "icon.png"))
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        width, height = struct.unpack(">II", data[16:24])
+        self.assertEqual((width, height), (1024, 1024))
+
+    def test_ico_has_all_windows_sizes(self):
+        data = self.read(os.path.join("assets", "icon.ico"))
+        reserved, kind, count = struct.unpack("<HHH", data[:6])
+        self.assertEqual((reserved, kind), (0, 1))
+        sizes = []
+        for index in range(count):
+            entry = data[6 + index * 16 : 6 + (index + 1) * 16]
+            width, height = entry[0] or 256, entry[1] or 256
+            sizes.append((width, height))
+            self.assertEqual(width, height)
+        self.assertEqual(
+            sorted(sizes),
+            [(n, n) for n in (16, 20, 24, 32, 40, 48, 64, 128, 256)],
+        )
+
+    def test_hicolor_pngs_match_their_names(self):
+        for size in (16, 24, 32, 48, 64, 128, 256, 512):
+            data = self.read(os.path.join("assets", "icons", f"icon-{size}.png"))
+            self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+            width, height = struct.unpack(">II", data[16:24])
+            self.assertEqual((width, height), (size, size), size)
+
+    def test_installer_and_builds_use_the_icons(self):
+        iss = self.read(os.path.join("installer", "SimplyMonitorGPU.iss")).decode("utf-8")
+        build = self.read(os.path.join(".github", "workflows", "build.yml")).decode("utf-8")
+        linux = self.read(os.path.join(".github", "workflows", "linux.yml")).decode("utf-8")
+        appimage = self.read(os.path.join("packaging", "linux", "build_appimage.sh")).decode("utf-8")
+        install = self.read(os.path.join("packaging", "linux", "install.sh")).decode("utf-8")
+        self.assertIn("SetupIconFile=..\\assets\\icon.ico", iss)
+        self.assertIn("--icon assets/icon.ico", build)
+        self.assertIn('--add-data "assets/icon.png:assets"', linux)
+        self.assertIn("--collect-submodules pystray", linux)
+        self.assertIn("assets/icons/icon-*.png", appimage)
+        self.assertIn("assets/icons/icon-*.png", install)
+        self.assertIn("Icon=simplymonitorgpu", appimage)
+        self.assertIn("Icon=simplymonitorgpu", install)
+
+    def test_linux_install_copies_every_module_it_imports(self):
+        install = self.read(os.path.join("packaging", "linux", "install.sh")).decode("utf-8")
+        for module in ("monitorGPU", "themes", "settings", "system_info", "updater", "version"):
+            self.assertIn(f'"$ROOT"/{module}.py', install)
 
 
 class MissingXLibraryTests(unittest.TestCase):

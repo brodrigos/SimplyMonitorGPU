@@ -103,9 +103,10 @@ Dependências (o script avisa se faltar alguma):
 
 ```bash
 sudo pacman -S python python-psutil tk python-pillow
+pip install --user -r requirements-linux.txt   # inclui pystray/python-xlib para a bandeja
 # opcionais:
 sudo pacman -S python-nvidia-ml-py     # GPU NVIDIA via NVML (sem ele usa nvidia-smi)
-sudo pacman -S python-gobject libappindicator  # ícone na bandeja
+sudo pacman -S python-gobject libappindicator  # ícone na bandeja via GTK/AppIndicator
 ```
 
 O que vem de onde:
@@ -114,9 +115,9 @@ O que vem de onde:
 - **GPU AMD/Intel** — uso e temperatura pelo `gpu_busy_percent`/hwmon do amdgpu e VRAM pelo `mem_info_vram_total`; sem NVML e sem amdgpu a linha fica em 0%.
 - **Temperatura da CPU** — `psutil.sensors_temperatures()` (k10temp/coretemp/zenpower); sem sensor a linha mostra só o uso.
 - **Discos** — uma linha por unidade montada (`/`, `home`, `SSD`, …). Ficam de fora tmpfs, snap, containers, a partição EFI e subvolumes repetidos do mesmo disco.
-- **Bandeja** — opcional: sem GTK/AppIndicator o app abre sem ícone, e o menu continua no botão direito.
+- **Ícone e bandeja** — o binário e o AppImage já levam o ícone (janela e bandeja) e o pystray/Pillow embutidos; para a bandeja eles usam GTK/AppIndicator se existir e, sem ele, o backend Xorg (Xlib). Pelo código-fonte, instale o `pystray` (em `requirements-linux.txt`); sem ele o app abre sem ícone na bandeja, e o menu continua no botão direito.
 
-A release também traz o executável `SimplyMonitorGPU-Linux-<versão>`, gerado pelo CI. Ele é um arquivo só e já leva o Tk e as bibliotecas X embutidos (`libxcb`, `libX11`, `libXext`, `libXrender`, `libXft`, `libXss`), então não depende do `tk` do sistema. O AppImage `SimplyMonitorGPU-<versão>-x86_64.AppImage` é o mesmo binário com ícone, entrada `.desktop` e `AppRun`. Se algo ainda faltar num sistema muito mínimo, instale:
+A release também traz o executável `SimplyMonitorGPU-Linux-<versão>`, gerado pelo CI. Ele é um arquivo só e já leva o Tk, as bibliotecas X (`libxcb`, `libX11`, `libXext`, `libXrender`, `libXft`, `libXss`) e o ícone (`assets/icon.png`) embutidos, então não depende do `tk` do sistema. O AppImage `SimplyMonitorGPU-<versão>-x86_64.AppImage` é o mesmo binário com `AppRun`, entrada `.desktop` e o ícone em todos os tamanhos hicolor (16 a 512, além de `.DirIcon` e `simplymonitorgpu.png` na raiz). O `install.sh` instala o mesmo conjunto em `~/.local/share/icons/hicolor`, então o ícone aparece no menu de aplicativos, no dock e nos atalhos. Se algo ainda faltar num sistema muito mínimo, instale:
 
 ```bash
 sudo pacman -S tk libxcb libx11 libxext libxrender libxft libxss
@@ -234,7 +235,7 @@ O workflow do Windows executa:
 8. verificação dos recursos de versão do `.exe` e do instalador — o build falha se algum não bater com a tag;
 9. upload dos artefatos e, em releases, anexo automático dos arquivos à release.
 
-O workflow do Linux roda os mesmos testes, o smoke da interface sob Xvfb, confere a tag contra `version.py`, gera `SimplyMonitorGPU-Linux-<versão>`, confere que `libtk8.6.so`, `libX11.so.6` e `libxcb.so.1` estão embutidos, empacota o `SimplyMonitorGPU-<versão>-x86_64.AppImage` com `packaging/linux/build_appimage.sh` e roda o AppImage com `--version`; em release, anexa os dois arquivos.
+O workflow do Linux roda os mesmos testes, o smoke da interface sob Xvfb, confere a tag contra `version.py`, gera `SimplyMonitorGPU-Linux-<versão>` com pystray/Pillow e o ícone embutidos (`libtk8.6.so`, `libX11.so.6`, `libxcb.so.1` e `assets/icon.png` conferidos), empacota o `SimplyMonitorGPU-<versão>-x86_64.AppImage` com `packaging/linux/build_appimage.sh`, roda o AppImage com `--version` e confere dentro dele o `.desktop` com `Icon=simplymonitorgpu`, o `.DirIcon` e os PNGs hicolor; em release, anexa os dois arquivos.
 
 Para reproduzir localmente no Windows:
 
@@ -307,13 +308,14 @@ themes.py                         Temas de decoração (paleta + layout)
 settings.py                       Preferências: tema e posição da janela
 system_info.py                    Helpers puros: discos, posição, versão, VRAM, temperatura
 requirements.txt                  Dependências de execução/build
-assets/icon.ico                   Ícone do app (executável, instalador e atalhos)
-assets/icon.png                   Versão PNG do ícone (usada na bandeja)
+assets/icon.ico                   Ícone do app: executável, instalador e atalhos (Windows)
+assets/icon.png                   Ícone 1024x1024: janela, bandeja e executável Linux
+assets/icons/icon-<N>.png         Ícone em tamanhos hicolor 16 a 512 (menu, AppImage e install.sh)
 installer/SimplyMonitorGPU.iss    Script do instalador (Inno Setup)
 tests/test_core.py                Testes de lógica pura e de consistência de versão
 tests/test_release.py             Testes do script de release
 tests/ui_smoke.py                 Teste de UI: 0, 1, 3 discos + temas + persistência
-tools/make_icon.py                Gera o ícone (tema escuro + barras do app)
+tools/make_icon.py                Gera o ícone (monitor com as barras do app) em PNG, ICO e hicolor
 tools/make_version_files.py       Gera o recurso de versão do executável
 tools/release.py                  Publica a release e confere os assets
 tools/capture_screenshot.py       Captura real da janela e dos temas para o README
