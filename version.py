@@ -8,7 +8,7 @@ divergir sem o build falhar.
 
 APP_NAME = "SimplyMonitorGPU"
 REPO_URL = "https://github.com/brodrigos/SimplyMonitorGPU"
-__version__ = "1.0.6"
+__version__ = "1.0.7"
 
 
 def _tuple(value: str):

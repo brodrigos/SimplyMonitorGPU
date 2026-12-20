@@ -4,7 +4,7 @@
 ; O fallback abaixo só existe para compilar localmente e é conferido pelo
 ; tests/test_core.py, que falha se divergir de version.py.
 #ifndef AppVersion
-#  define AppVersion "1.0.6"
+#  define AppVersion "1.0.7"
 #endif
 #define AppPublisher "brodrigos"
 #define AppExe "monitorGPU.exe"

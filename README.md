@@ -323,6 +323,13 @@ docs/screenshot.png               Screenshot usado neste README
 
 [MIT](LICENSE) © 2026 brodrigos.
 
+## Release v1.0.7
+
+- **AppImage**: novo anexo `SimplyMonitorGPU-<versão>-x86_64.AppImage`, gerado por `packaging/linux/build_appimage.sh` com `AppRun`, ícone e entrada `.desktop`; roda no EndeavourOS/Arch com `fuse2` (ou com `--appimage-extract-and-run`) e leva Python, Tk e bibliotecas X embutidos.
+- **`libxcb.so.1` embutido no binário Linux**: o PyInstaller deixava essa biblioteca de fora; agora o `ImportError: libxcb.so.1` não acontece nem em sistema sem as bibliotecas X.
+- O CI Linux confere as bibliotecas embutidas, roda o AppImage com `--version` e anexa o binário e o AppImage à release.
+- `tools/release.py` passa a baixar e conferir os quatro assets da release.
+
 ## Release v1.0.6
 
 - **Aviso de biblioteca ausente**: quando falta `libxcb`, `libX11` ou outra biblioteca X (ou o `tkinter`), o app mostra uma mensagem clara com a biblioteca que falta, o comando `pacman` para instalar e a dica do XWayland, em vez de um traceback.
