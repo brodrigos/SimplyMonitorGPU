@@ -9,17 +9,26 @@
 #
 # Saída: <saida>/SimplyMonitorGPU-<versao>-x86_64.AppImage
 #
-# Requisitos: appimagetool no PATH, em $APPIMAGETOOL ou baixado do GitHub na
-# hora (precisa de internet nesse caso). O binário já leva Tk e bibliotecas X
-# embutidos; o AppImage acrescenta AppRun, ícone e entrada .desktop.
+# Requisitos: internet para baixar o appimagetool e o runtime nas versões fixas
+# abaixo, a menos que APPIMAGETOOL e APPIMAGE_RUNTIME apontem para arquivos já
+# baixados. O binário já leva Tk e bibliotecas X embutidos; o AppImage acrescenta
+# AppRun, ícone e entrada .desktop.
+#
+# Versões fixas (não usam o canal 'continuous' do GitHub):
+#   APPIMAGETOOL_VERSION=1.9.1
+#   RUNTIME_VERSION=20251108
 
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 APP_NAME=SimplyMonitorGPU
 
+# Versões fixas do appimagetool e do runtime tipo 2 usados no empacotamento.
+APPIMAGETOOL_VERSION=1.9.1
+RUNTIME_VERSION=20251108
+
 if [ "$#" -lt 2 ]; then
-  sed -n '2,13p' "$0"
+  sed -n '2,10p' "$0"
   exit 2
 fi
 
@@ -79,11 +88,20 @@ if [ -z "$APPIMAGETOOL" ]; then
     APPIMAGETOOL=$(command -v appimagetool)
   else
     APPIMAGETOOL="$WORK/appimagetool"
-    echo "baixando appimagetool..."
+    echo "baixando appimagetool $APPIMAGETOOL_VERSION..."
     curl -fsSL -o "$APPIMAGETOOL" \
-      "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$(uname -m).AppImage"
+      "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-$(uname -m).AppImage"
     chmod +x "$APPIMAGETOOL"
   fi
+fi
+
+# Sem --runtime-file o appimagetool baixaria o runtime do canal 'continuous'.
+RUNTIME=${APPIMAGE_RUNTIME:-}
+if [ -z "$RUNTIME" ]; then
+  RUNTIME="$WORK/runtime-$(uname -m)"
+  echo "baixando runtime $RUNTIME_VERSION..."
+  curl -fsSL -o "$RUNTIME" \
+    "https://github.com/AppImage/type2-runtime/releases/download/${RUNTIME_VERSION}/runtime-$(uname -m)"
 fi
 
 OUT_NAME="$APP_NAME-$VERSION-$(uname -m).AppImage"
@@ -92,6 +110,6 @@ rm -f "$OUT_DIR/$OUT_NAME"
 
 # O appimagetool oficial também é um AppImage; sem FUSE 2 ele se extrai sozinho.
 APPIMAGE_EXTRACT_AND_RUN=1 ARCH=$(uname -m) "$APPIMAGETOOL" --no-appstream \
-  "$APPDIR" "$OUT_DIR/$OUT_NAME"
+  --runtime-file "$RUNTIME" "$APPDIR" "$OUT_DIR/$OUT_NAME"
 
 echo "$OUT_DIR/$OUT_NAME"
