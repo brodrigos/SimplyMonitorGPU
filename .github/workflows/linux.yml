@@ -64,17 +64,14 @@ jobs:
 
       - name: Check bundled X libraries
         run: |
-          listing=$(pyi-archive_viewer -l dist/monitorGPU-linux)
-          for lib in libtk8.6.so libX11.so.6 libxcb.so.1 assets/icon.png; do
+          # -r lista tambem os modulos Python dentro do PYZ (pystray, Xlib).
+          listing=$(pyi-archive_viewer -l -r dist/monitorGPU-linux)
+          for lib in libtk8.6.so libX11.so.6 libxcb.so.1 assets/icon.png pystray._xorg Xlib; do
             if ! grep -q "'$lib'" <<<"$listing"; then
               echo "::error::falta $lib dentro do binario"
               exit 1
             fi
           done
-          if ! grep -q "pystray" <<<"$listing"; then
-            echo "::error::falta pystray (bandeja) dentro do binario"
-            exit 1
-          fi
           echo "bibliotecas X, icone e bandeja embutidos: ok"
 
       - name: Check the binary reports the version
