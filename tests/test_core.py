@@ -230,6 +230,101 @@ class LinuxSensorTests(unittest.TestCase):
         self.assertEqual(system_info.pick_font([]), "TkDefaultFont")
 
 
+class NetworkTests(unittest.TestCase):
+    def test_totals_skip_loopback(self):
+        pernic = {
+            "lo": SimpleNamespace(bytes_recv=999, bytes_sent=999),
+            "Loopback Pseudo-Interface 1": SimpleNamespace(bytes_recv=50, bytes_sent=50),
+            "Ethernet": SimpleNamespace(bytes_recv=1000, bytes_sent=200),
+            "Wi-Fi": SimpleNamespace(bytes_recv=500, bytes_sent=100),
+        }
+        self.assertEqual(system_info.network_totals(pernic), (1500, 300))
+        self.assertEqual(system_info.network_totals(None), (0, 0))
+        self.assertTrue(system_info.is_loopback("lo"))
+        self.assertTrue(system_info.is_loopback("lo0"))
+        self.assertFalse(system_info.is_loopback("enp3s0"))
+
+    def test_rates_from_previous_sample(self):
+        self.assertEqual(system_info.network_rates(None, 100, 50, 10.0), (0.0, 0.0))
+        self.assertEqual(
+            system_info.network_rates((10.0, 1000, 500), 3000, 1500, 12.0),
+            (1000.0, 500.0),
+        )
+        # Contador que diminui (interface reiniciada) não vira taxa negativa.
+        self.assertEqual(
+            system_info.network_rates((10.0, 5000, 5000), 100, 100, 11.0),
+            (0.0, 0.0),
+        )
+        self.assertEqual(
+            system_info.network_rates((10.0, 0, 0), 100, 100, 10.0), (0.0, 0.0)
+        )
+
+    def test_format_rate(self):
+        self.assertEqual(system_info.format_rate(0), "0B/s")
+        self.assertEqual(system_info.format_rate(-5), "0B/s")
+        self.assertEqual(system_info.format_rate("lixo"), "0B/s")
+        self.assertEqual(system_info.format_rate(512), "512B/s")
+        self.assertEqual(system_info.format_rate(1536), "1,5K/s")
+        self.assertEqual(system_info.format_rate(850 * 1024), "850K/s")
+        self.assertEqual(system_info.format_rate(int(1.2 * 1024**2)), "1,2M/s")
+        self.assertEqual(system_info.format_rate(15 * 1024**2), "15M/s")
+        self.assertEqual(system_info.format_rate(2 * 1024**3), "2,0G/s")
+
+    def test_speed_text(self):
+        self.assertEqual(
+            system_info.format_network_speed(1.2 * 1024**2, 0.5 * 1024**2),
+            "↓1,2M/s ↑512K/s",
+        )
+        self.assertEqual(system_info.format_network_speed(0, 0), "↓0B/s ↑0B/s")
+
+    def test_latency_text(self):
+        self.assertEqual(system_info.format_latency(None), "Sem internet")
+        self.assertEqual(system_info.format_latency("x"), "Sem internet")
+        self.assertEqual(system_info.format_latency(0.4), "Conectado · <1 ms")
+        self.assertEqual(system_info.format_latency(12.4), "Conectado · 12 ms")
+
+    def test_tcp_latency_tries_next_target(self):
+        calls = []
+        closed = []
+
+        class Handle:
+            def close(self):
+                closed.append(True)
+
+        def connect(address, timeout):
+            calls.append((address, timeout))
+            if address[0] == "primeiro":
+                raise OSError("sem rota")
+            return Handle()
+
+        clock = iter([10.0, 20.0, 20.05])
+        ms = system_info.tcp_latency_ms(
+            connect,
+            targets=(("primeiro", 1), ("segundo", 2)),
+            timeout=1.0,
+            timer=lambda: next(clock),
+        )
+        self.assertAlmostEqual(ms, 50.0)
+        self.assertEqual([call[0][0] for call in calls], ["primeiro", "segundo"])
+        self.assertEqual(calls[0][1], 1.0)
+        self.assertEqual(closed, [True])
+
+    def test_tcp_latency_offline_returns_none(self):
+        def connect(address, timeout):
+            raise OSError("offline")
+
+        self.assertIsNone(
+            system_info.tcp_latency_ms(
+                connect, targets=(("a", 1), ("b", 2)), timer=lambda: 0.0
+            )
+        )
+
+    def test_network_and_internet_rows_exist(self):
+        self.assertEqual(themes.METRIC_KEYS[-2:], ("REDE", "PING"))
+        self.assertEqual(themes.NETWORK_KEY, "REDE")
+        self.assertEqual(themes.INTERNET_KEY, "PING")
+
+
 class ThemeTests(unittest.TestCase):
     def test_every_theme_is_complete(self):
         for key in themes.keys():

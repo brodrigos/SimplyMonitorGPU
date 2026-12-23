@@ -9,8 +9,10 @@ valores. No Linux os sensores vêm do sysfs (amdgpu) e do ``psutil``.
 import glob
 import os
 import re
+import socket
 import subprocess
 import sys
+import time
 
 MIN_VISIBLE = 40
 _BYTES_PER_GIB = 1024 ** 3
@@ -108,6 +110,121 @@ def local_disks(partitions, usage_ok):
         disks[mountpoint] = display_label(mountpoint)
 
     return disks
+
+
+# --- rede e internet ------------------------------------------------------
+
+# Destinos da checagem de internet: IPs públicos, sem depender de DNS.
+INTERNET_TARGETS = (("1.1.1.1", 443), ("8.8.8.8", 53), ("9.9.9.9", 443))
+INTERNET_TIMEOUT_S = 1.5
+_RATE_UNITS = ("B/s", "K/s", "M/s", "G/s")
+
+
+def is_loopback(name):
+    """``True`` para interfaces de loopback (``lo``, ``lo0``, Loopback…)."""
+    lower = str(name or "").strip().lower()
+    return lower in ("lo", "lo0") or lower.startswith("loopback")
+
+
+def network_totals(pernic):
+    """Soma ``(bytes_recebidos, bytes_enviados)`` das interfaces, sem loopback.
+
+    O tráfego local (``lo``) não é internet e inflaria a velocidade mostrada.
+    """
+    received = sent = 0
+    for name, counters in (pernic or {}).items():
+        if is_loopback(name):
+            continue
+        try:
+            received += max(0, int(getattr(counters, "bytes_recv", 0) or 0))
+            sent += max(0, int(getattr(counters, "bytes_sent", 0) or 0))
+        except (TypeError, ValueError):
+            continue
+    return received, sent
+
+
+def network_rates(previous, received, sent, now):
+    """Taxas ``(download, upload)`` em bytes/s desde a amostra anterior.
+
+    ``previous`` é ``(instante, bytes_recebidos, bytes_enviados)`` ou ``None``.
+    Contador que diminui (interface reiniciada) vira taxa zero em vez de
+    negativo, e o primeiro tick ainda não tem taxa.
+    """
+    if not previous:
+        return (0.0, 0.0)
+    last_time, last_received, last_sent = previous
+    elapsed = now - last_time
+    if elapsed <= 0:
+        return (0.0, 0.0)
+    return (
+        max(0, received - last_received) / elapsed,
+        max(0, sent - last_sent) / elapsed,
+    )
+
+
+def format_rate(bytes_per_second):
+    """Taxa compacta para o overlay: ``1.5 MiB/s`` -> ``"1,5M/s"``."""
+    try:
+        value = float(bytes_per_second)
+    except (TypeError, ValueError):
+        return "0B/s"
+    if value != value or value <= 0:  # NaN ou zero
+        return "0B/s"
+    unit = 0
+    while value >= 1024 and unit < len(_RATE_UNITS) - 1:
+        value /= 1024.0
+        unit += 1
+    if unit == 0 or value >= 9.95:
+        text = f"{value:.0f}"
+    else:
+        text = f"{value:.1f}".replace(".", ",")
+    return f"{text}{_RATE_UNITS[unit]}"
+
+
+def format_network_speed(down, up):
+    """Texto da linha REDE: ``"↓1,2M/s ↑0,3M/s"``."""
+    return f"↓{format_rate(down)} ↑{format_rate(up)}"
+
+
+def tcp_latency_ms(connect, targets=INTERNET_TARGETS, timeout=INTERNET_TIMEOUT_S, timer=None):
+    """Latência em ms da primeira conexão TCP bem-sucedida, ou ``None``.
+
+    ``connect`` recebe ``(endereço, timeout)`` e devolve algo com ``close()``
+    (como ``socket.create_connection``); ``timer`` permite testar sem rede.
+    """
+    timer = timer or time.perf_counter
+    for host, port in targets:
+        start = timer()
+        try:
+            handle = connect((host, port), timeout)
+        except Exception:
+            continue
+        elapsed_ms = (timer() - start) * 1000.0
+        try:
+            if handle is not None:
+                handle.close()
+        except Exception:
+            pass
+        return max(0.0, elapsed_ms)
+    return None
+
+
+def measure_internet_latency(timeout=INTERNET_TIMEOUT_S):
+    """Testa a internet com uma conexão TCP curta a um IP público."""
+    return tcp_latency_ms(socket.create_connection, timeout=timeout)
+
+
+def format_latency(ms):
+    """Texto da linha PING: ``"Conectado · 12 ms"`` ou ``"Sem internet"``."""
+    if ms is None:
+        return "Sem internet"
+    try:
+        value = float(ms)
+    except (TypeError, ValueError):
+        return "Sem internet"
+    if value < 1:
+        return "Conectado · <1 ms"
+    return f"Conectado · {value:.0f} ms"
 
 
 # --- janela ---------------------------------------------------------------

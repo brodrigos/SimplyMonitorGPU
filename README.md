@@ -1,6 +1,6 @@
 # SimplyMonitorGPU
 
-Overlay flutuante e leve para Windows 10/11 e Linux (CachyOS, EndeavourOS, Arch e outras distros, inclusive Wayland) que mostra, em tempo real, o uso de **CPU, RAM, GPU, VRAM e dos discos locais** — incluindo a porcentagem de utilização de cada unidade.
+Overlay flutuante e leve para Windows 10/11 e Linux (CachyOS, EndeavourOS, Arch e outras distros, inclusive Wayland) que mostra, em tempo real, o uso de **CPU, RAM, GPU, VRAM, da rede e da internet, e dos discos locais** — incluindo a porcentagem de utilização de cada unidade.
 
 ![Screenshot do SimplyMonitorGPU](docs/screenshot.png)
 
@@ -10,6 +10,8 @@ Overlay flutuante e leve para Windows 10/11 e Linux (CachyOS, EndeavourOS, Arch 
 - **RAM** — porcentagem e memória usada/total.
 - **GPU** — uso e temperatura via NVML (NVIDIA).
 - **VRAM** — memória de vídeo usada/total.
+- **Rede** — velocidade de download e upload em tempo real (`↓1,2M/s ↑0,3M/s`), somando as interfaces ativas e ignorando o loopback; a barra fica cheia em 10 MB/s.
+- **Internet** — status e latência (`Conectado · 12 ms` ou `Sem internet`), testada a cada 5 segundos com uma conexão TCP curta a IPs públicos (`1.1.1.1:443`, `8.8.8.8:53`, `9.9.9.9:443`) numa thread separada; a barra vai até 200 ms e muda de cor: **verde** abaixo de 100 ms, **amarelo** de 100 ms até 160 ms e **vermelho** acima disso (ou sem internet).
 - **Discos locais** — uma linha por unidade (`C:`, `D:`, …) com barra, porcentagem de uso e capacidade total em GB/TB, colorida por faixa de ocupação.
 - **Detecção dinâmica de discos** — o app reescaneia as unidades a cada 5 segundos, então HDs, SSDs e pendrives conectados depois da abertura aparecem (e são removidos ao desconectar) sem reiniciar.
 - **6 temas de decoração** — paleta, transparência, altura das barras, rótulos e mini-histórico (sparkline) de cada métrica.
@@ -64,7 +66,7 @@ Cerca de 3 segundos depois de abrir, e quando você escolhe **Verificar atualiza
 
 A troca só acontece se o `sha256` do arquivo baixado bater com o que o GitHub informa para o asset da release; se a release não trouxer o hash, a atualização é recusada. A checagem automática fica silenciosa quando você já está na versão mais recente ou quando não há internet.
 
-Durante o download (cerca de 20 MB) aparece uma janela pequena com a barra de progresso e o texto `12,5 / 20,0 MB (62%)`, e o título do ícone da bandeja mostra `SimplyMonitorGPU <versão> — baixando atualização 62%`. O download roda numa thread separada, então o overlay continua atualizando CPU, RAM, GPU e discos normalmente, e a janela de progresso fica por cima das outras.
+Durante o download (cerca de 20 MB) aparece uma janela pequena com a barra de progresso e o texto `12,5 / 20,0 MB (62%)`, e o título do ícone da bandeja mostra `SimplyMonitorGPU <versão> — baixando atualização 62%`. O download roda numa thread separada, então o overlay continua atualizando CPU, RAM, GPU, VRAM, rede, internet e discos normalmente, e a janela de progresso fica por cima das outras.
 
 ## Linux (CachyOS, EndeavourOS, Arch e Wayland)
 
@@ -114,6 +116,7 @@ O que vem de onde:
 - **GPU NVIDIA** — uso, temperatura e VRAM via NVML (`nvidia-utils` + `nvidia-ml-py`, instalado pelo `pip`).
 - **GPU AMD/Intel** — uso e temperatura pelo `gpu_busy_percent`/hwmon do amdgpu e VRAM pelo `mem_info_vram_total`; sem NVML e sem amdgpu a linha fica em 0%.
 - **Temperatura da CPU** — `psutil.sensors_temperatures()` (k10temp/coretemp/zenpower); sem sensor a linha mostra só o uso.
+- **Rede e internet** — taxas de download/upload por `psutil.net_io_counters(pernic=True)` (sem loopback) e latência por TCP a IPs públicos via `socket`; não precisam de pacote extra, `ping` ou ICMP.
 - **Discos** — uma linha por unidade montada (`/`, `home`, `SSD`, …). Ficam de fora tmpfs, snap, containers, a partição EFI e subvolumes repetidos do mesmo disco.
 - **Ícone e bandeja** — o binário e o AppImage já levam o ícone (janela e bandeja) e o pystray/Pillow embutidos; para a bandeja eles usam GTK/AppIndicator se existir e, sem ele, o backend Xorg (Xlib). Pelo código-fonte, instale o `pystray` (em `requirements-linux.txt`); sem ele o app abre sem ícone na bandeja, e o menu continua no botão direito.
 
@@ -175,7 +178,7 @@ Clique com o botão direito → **Tema**. A escolha fica salva em `%APPDATA%\Sim
 | **Compacto** | Sem rótulos, barras de 9 px e janela mais estreita (190 px). |
 | **Detalhado** | Fonte maior, barras de 6 px, mais espaçamento e sparkline. |
 
-O sparkline guarda os últimos 60 segundos de cada métrica de CPU, RAM, GPU e VRAM — as linhas dos discos não usam sparkline, só a barra com a faixa de cor. Os temas são definidos em [`themes.py`](themes.py); cada entrada é uma paleta + uma decoração, e adicionar um tema novo é acrescentar um item ao dicionário `THEMES`.
+O sparkline guarda os últimos 60 segundos de cada métrica de CPU, RAM, GPU, VRAM, REDE e PING — as linhas dos discos não usam sparkline, só a barra com a faixa de cor. Os temas são definidos em [`themes.py`](themes.py); cada entrada é uma paleta + uma decoração, e adicionar um tema novo é acrescentar um item ao dicionário `THEMES`.
 
 ### Galeria
 
@@ -201,7 +204,9 @@ Capturas reais geradas por [`tools/capture_screenshot.py`](tools/capture_screens
    - **Sair** — encerra o app.
 5. Com o ícone na bandeja, **Ocultar** esconde o overlay sem parar as medições; use **Mostrar** na bandeja para trazê-lo de volta.
 
-Os discos aparecem logo abaixo de VRAM, um por linha, mostrando a porcentagem, a capacidade total (em GB ou TB) e uma barra cuja cor indica a ocupação: **verde** abaixo de 50%, **amarelo** de 50% até 80% e **vermelho** acima de 80%. Se uma unidade for conectada ou removida com o app aberto, a lista se atualiza em até 5 segundos e a janela se redimensiona sozinha.
+As linhas **REDE** e **PING** ficam logo abaixo de VRAM. A **REDE** mostra download e upload em KB/s, MB/s ou GB/s e tem a barra proporcional à soma das duas velocidades (cheia em 10 MB/s). O **PING** mostra `Conectado · 12 ms` ou `Sem internet`; a barra vai até 200 ms e segue as mesmas faixas de cor dos discos (verde abaixo de 100 ms, amarelo até 160 ms, vermelho acima disso ou offline).
+
+Os discos aparecem na parte de baixo do overlay, um por linha, mostrando a porcentagem, a capacidade total (em GB ou TB) e uma barra cuja cor indica a ocupação: **verde** abaixo de 50%, **amarelo** de 50% até 80% e **vermelho** acima de 80%. Se uma unidade for conectada ou removida com o app aberto, a lista se atualiza em até 5 segundos e a janela se redimensiona sozinha.
 
 ## Rodando a partir do código-fonte
 
@@ -306,7 +311,7 @@ monitorGPU.py                     App (Tkinter + psutil + NVML + bandeja)
 version.py                        Fonte única da versão
 themes.py                         Temas de decoração (paleta + layout)
 settings.py                       Preferências: tema e posição da janela
-system_info.py                    Helpers puros: discos, posição, versão, VRAM, temperatura
+system_info.py                    Helpers puros: discos, posição, versão, VRAM, temperatura, rede e internet
 requirements.txt                  Dependências de execução/build
 assets/icon.ico                   Ícone do app: executável, instalador e atalhos (Windows)
 assets/icon.png                   Ícone 1024x1024: janela, bandeja e executável Linux
@@ -330,6 +335,7 @@ docs/screenshot.png               Screenshot usado neste README
 
 - As métricas de GPU usam o **primeiro** dispositivo NVIDIA (`nvmlDeviceGetHandleByIndex(0)`).
 - Temperatura de CPU depende de LibreHardwareMonitor/OpenHardwareMonitor; sem eles a linha mostra apenas o uso.
+- A velocidade de rede soma todas as interfaces que não são loopback (pode incluir tráfego entre máquinas virtuais e containers) e a latência usa TCP a IPs públicos, sem ICMP/DNS, atualizada a cada 5 segundos.
 - A lista considera unidades locais retornadas pelo `psutil` (`all=False`); unidades de CD-ROM são ignoradas.
 - O app não possui tela de configuração; tema e posição são as únicas preferências, e o restante das cores/tamanhos está em `themes.py` e no código.
 - No Linux é preciso XWayland (o Tk não tem backend Wayland); as bibliotecas X (`libxcb`, `libX11`, `libXext`, `libXrender`, `libXft`, `libXss`) vão embutidas no binário e no AppImage. A bandeja depende de GTK/AppIndicator.

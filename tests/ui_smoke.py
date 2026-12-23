@@ -7,6 +7,8 @@ Os pontos de montagem são escolhidos pela plataforma.
 import os
 import sys
 import tempfile
+import time
+from types import SimpleNamespace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -43,8 +45,18 @@ monitorGPU.SystemMonitorOverlay.get_total_vram_gb = lambda self: 8.0
 monitorGPU.SystemMonitorOverlay.poll_cpu_temp = lambda self: None
 monitorGPU.SystemMonitorOverlay.poll_vram_total = lambda self: None
 monitorGPU.SystemMonitorOverlay.poll_gpu = lambda self: None
-# Evita consultar o GitHub durante o teste.
+# Evita consultar o GitHub e a internet durante o teste.
 monitorGPU.SystemMonitorOverlay.auto_check_update = lambda self: None
+monitorGPU.SystemMonitorOverlay.poll_internet = lambda self: None
+
+# Contadores fixos: o loopback fica de fora e as taxas vêm do delta de tempo.
+fake_net = {
+    "lo": SimpleNamespace(bytes_recv=10**12, bytes_sent=10**12),
+    "Ethernet": SimpleNamespace(
+        bytes_recv=5 * 1024 * 1024, bytes_sent=2 * 1024 * 1024
+    ),
+}
+monitorGPU.psutil.net_io_counters = lambda pernic=True: dict(fake_net)
 
 fake_disks = {}
 monitorGPU.SystemMonitorOverlay.get_local_disks = lambda self: dict(fake_disks)
@@ -186,6 +198,39 @@ def main():
     app.root.update()
     assert app._progress_window is None
     app._update_download_progress(mb, 20 * mb)  # atrasado: janela já fechou, não falha
+    app.quit_app()
+
+    # Rede e internet: texto, barra e cores por faixa.
+    app = make_app({})
+    app._net_last = (time.monotonic() - 1.0, 0, 0)
+    app.internet_checked = True
+    app.internet_ms = 12.4
+    app.update_ui()
+    app.root.update()
+    net_row = app.rows[themes.NETWORK_KEY]
+    ping_row = app.rows[themes.INTERNET_KEY]
+    assert net_row["value"].cget("text") == "↓5,0M/s ↑2,0M/s", net_row["value"].cget("text")
+    assert 69.0 < net_row["pct"] < 70.5, net_row["pct"]
+    assert ping_row["levels"] is True
+    assert ping_row["value"].cget("text") == "Conectado · 12 ms", ping_row["value"].cget("text")
+    assert abs(ping_row["pct"] - 6.2) < 0.01, ping_row["pct"]
+    assert ping_row["color"] == app.theme.level_colors[0], ping_row["color"]
+
+    app.internet_ms = None  # offline: barra cheia em vermelho
+    app.update_ui()
+    assert ping_row["value"].cget("text") == "Sem internet"
+    assert ping_row["pct"] == 100.0
+    assert ping_row["color"] == app.theme.level_colors[2], ping_row["color"]
+
+    app.internet_ms = 140.0  # 70%: amarelo
+    app.update_ui()
+    assert ping_row["value"].cget("text") == "Conectado · 140 ms"
+    assert ping_row["color"] == app.theme.level_colors[1], ping_row["color"]
+
+    app.internet_checked = False  # primeira checagem ainda em andamento
+    app.update_ui()
+    assert ping_row["value"].cget("text") == "Verificando..."
+    assert ping_row["pct"] == 0.0
     app.quit_app()
 
     print(

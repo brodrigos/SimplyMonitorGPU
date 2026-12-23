@@ -34,6 +34,9 @@ monitorGPU.SystemMonitorOverlay.get_total_vram_gb = lambda self: 8.0
 # Nada de PowerShell no runner: temperatura e VRAM são fixadas pelo demo.
 monitorGPU.SystemMonitorOverlay.poll_cpu_temp = lambda self: None
 monitorGPU.SystemMonitorOverlay.poll_vram_total = lambda self: None
+monitorGPU.SystemMonitorOverlay.poll_internet = lambda self: None
+# O demo preenche todas as linhas por update_bar; o tick real não deve sobrescrevê-las.
+monitorGPU.SystemMonitorOverlay.update_ui = lambda self: None
 
 DEMO_DISKS = {"C:\\": "C:", "D:\\": "D:"}
 monitorGPU.SystemMonitorOverlay.get_local_disks = lambda self: dict(DEMO_DISKS)
@@ -66,6 +69,7 @@ CPU_PERCENT = 44.0
 GPU_PERCENT = 52.0
 VRAM_USED_GB = 6.2
 VRAM_TOTAL_GB = 8.0
+PING_MS = 12.4
 
 
 def series(length, amplitude, phase, end):
@@ -86,6 +90,8 @@ DEMO_BARS = {
         series(60, 8, 0.6, VRAM_USED_GB / VRAM_TOTAL_GB * 100),
         f"{VRAM_USED_GB:.1f}/{VRAM_TOTAL_GB:.0f}G",
     ),
+    "REDE": (series(60, 12, 0.4, 66.0), "↓5,2M/s ↑1,4M/s"),
+    "PING": (series(60, 4, 1.7, 6.2), "Conectado · 12 ms"),
 }
 
 
@@ -181,6 +187,8 @@ def apply_demo_data(app):
     app.gpu_temp = 61.0
     app.vram_used_gb = VRAM_USED_GB
     app.vram_total_gb = VRAM_TOTAL_GB
+    app.internet_ms = PING_MS
+    app.internet_checked = True
 
     for key, (values, text) in DEMO_BARS.items():
         row = app.rows.get(key)

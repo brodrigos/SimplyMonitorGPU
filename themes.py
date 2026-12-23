@@ -10,7 +10,9 @@ vermelho acima disso. Adicionar um tema é só acrescentar uma entrada em
 
 from dataclasses import dataclass, field
 
-METRIC_KEYS = ("CPU", "RAM", "GPU", "VRAM")
+NETWORK_KEY = "REDE"
+INTERNET_KEY = "PING"
+METRIC_KEYS = ("CPU", "RAM", "GPU", "VRAM", NETWORK_KEY, INTERNET_KEY)
 
 
 @dataclass(frozen=True)
@@ -62,7 +64,7 @@ THEMES = {
         border="#3f3f46",
         text="#f4f4f5",
         muted="#a1a1aa",
-        accents={"CPU": "#38bdf8", "RAM": "#a78bfa", "GPU": "#34d399", "VRAM": "#fb923c"},
+        accents={"CPU": "#38bdf8", "RAM": "#a78bfa", "GPU": "#34d399", "VRAM": "#fb923c", "REDE": "#2dd4bf", "PING": "#f472b6"},
         alpha=0.88,
     ),
     "neon": Theme(
@@ -73,7 +75,7 @@ THEMES = {
         border="#22d3ee",
         text="#e0f2fe",
         muted="#7dd3fc",
-        accents={"CPU": "#22d3ee", "RAM": "#a855f7", "GPU": "#39ff14", "VRAM": "#fb923c"},
+        accents={"CPU": "#22d3ee", "RAM": "#a855f7", "GPU": "#39ff14", "VRAM": "#fb923c", "REDE": "#fde047", "PING": "#ff4fd8"},
         alpha=0.92,
         border_width=2,
         bar_height=7,
@@ -89,7 +91,7 @@ THEMES = {
         border="#94a3b8",
         text="#f8fafc",
         muted="#cbd5e1",
-        accents={"CPU": "#7dd3fc", "RAM": "#c4b5fd", "GPU": "#6ee7b7", "VRAM": "#fdba74"},
+        accents={"CPU": "#7dd3fc", "RAM": "#c4b5fd", "GPU": "#6ee7b7", "VRAM": "#fdba74", "REDE": "#5eead4", "PING": "#f9a8d4"},
         alpha=0.72,
         bar_height=6,
         sparkline=True,
@@ -104,7 +106,7 @@ THEMES = {
         border="#d4d4d8",
         text="#18181b",
         muted="#52525b",
-        accents={"CPU": "#0284c7", "RAM": "#7c3aed", "GPU": "#059669", "VRAM": "#ea580c"},
+        accents={"CPU": "#0284c7", "RAM": "#7c3aed", "GPU": "#059669", "VRAM": "#ea580c", "REDE": "#0d9488", "PING": "#be185d"},
         # Fundo claro: a faixa precisa de tons mais escuros para contrastar.
         level_colors=("#16a34a", "#ca8a04", "#dc2626"),
         alpha=0.97,
@@ -118,7 +120,7 @@ THEMES = {
         border="#2a2a2e",
         text="#f4f4f5",
         muted="#71717a",
-        accents={"CPU": "#38bdf8", "RAM": "#a78bfa", "GPU": "#34d399", "VRAM": "#fb923c"},
+        accents={"CPU": "#38bdf8", "RAM": "#a78bfa", "GPU": "#34d399", "VRAM": "#fb923c", "REDE": "#2dd4bf", "PING": "#f472b6"},
         alpha=0.95,
         bar_height=9,
         show_labels=False,
@@ -135,7 +137,7 @@ THEMES = {
         border="#44403c",
         text="#fafaf9",
         muted="#a8a29e",
-        accents={"CPU": "#60a5fa", "RAM": "#c084fc", "GPU": "#34d399", "VRAM": "#fb923c"},
+        accents={"CPU": "#60a5fa", "RAM": "#c084fc", "GPU": "#34d399", "VRAM": "#fb923c", "REDE": "#2dd4bf", "PING": "#f472b6"},
         alpha=0.93,
         bar_height=6,
         sparkline=True,

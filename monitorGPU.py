@@ -1,4 +1,4 @@
-"""SimplyMonitorGPU - overlay flutuante de CPU, RAM, GPU, VRAM e discos."""
+"""SimplyMonitorGPU - overlay flutuante de CPU, RAM, GPU, VRAM, rede e discos."""
 
 import ctypes
 import os
@@ -60,6 +60,9 @@ UPDATE_INTERVAL_MS = 1000
 AUTO_UPDATE_CHECK_MS = 3000
 HISTORY_LEN = 60
 CPU_TEMP_INTERVAL_S = 15
+INTERNET_POLL_S = 5
+NET_FULL_SCALE_BPS = 10 * 1024 * 1024  # barra cheia em 10 MB/s
+PING_FULL_SCALE_MS = 200.0  # barra cheia em 200 ms
 MUTEX_NAME = "Local\\SimplyMonitorGPU-single-instance"
 
 BASE_METRICS = [(key, key) for key in themes.METRIC_KEYS]
@@ -173,6 +176,11 @@ class SystemMonitorOverlay:
         self.gpu_usage = 0.0
         self.gpu_temp = 0.0
         self.vram_used_gb = 0.0
+        self.net_down = 0.0
+        self.net_up = 0.0
+        self._net_last = None
+        self.internet_ms = None
+        self.internet_checked = False
         self.tray = None
         self._updating = False
         self._progress_window = None
@@ -213,6 +221,7 @@ class SystemMonitorOverlay:
             # não bloqueia a abertura.
             threading.Thread(target=self.poll_vram_total, daemon=True, name="vram").start()
         threading.Thread(target=self.poll_cpu_temp, daemon=True, name="cpu-temp").start()
+        threading.Thread(target=self.poll_internet, daemon=True, name="internet").start()
 
         self.update_ui()
         self.root.after(DISK_RESCAN_MS, self.rescan_disks)
@@ -400,7 +409,10 @@ class SystemMonitorOverlay:
         self.disks.clear()
 
         for key in themes.METRIC_KEYS:
-            self.create_row(key, key, self.theme.accent(key))
+            if key == themes.INTERNET_KEY:
+                self.create_row(key, key, self.theme.level_color(0), levels=True)
+            else:
+                self.create_row(key, key, self.theme.accent(key))
 
         for mountpoint, label in self.get_local_disks().items():
             self.add_disk_row(mountpoint, label)
@@ -578,6 +590,38 @@ class SystemMonitorOverlay:
                 self.cpu_temp = value
             time.sleep(CPU_TEMP_INTERVAL_S)
 
+    def poll_internet(self):
+        """Latência até a internet numa thread: offline, pode demorar alguns segundos."""
+        while self.running:
+            self.internet_ms = system_info.measure_internet_latency()
+            self.internet_checked = True
+            time.sleep(INTERNET_POLL_S)
+
+    def _update_network_rates(self):
+        """Mede download/upload entre dois ticks da interface (sem bloquear)."""
+        now = time.monotonic()
+        try:
+            received, sent = system_info.network_totals(
+                psutil.net_io_counters(pernic=True)
+            )
+        except Exception:
+            return self.net_down, self.net_up
+        down, up = system_info.network_rates(self._net_last, received, sent, now)
+        self._net_last = (now, received, sent)
+        self.net_down, self.net_up = down, up
+        return down, up
+
+    def _update_internet_row(self):
+        key = themes.INTERNET_KEY
+        if not self.internet_checked:
+            self.update_bar(key, 0, "Verificando...")
+        elif self.internet_ms is None:
+            # Sem conexão: barra cheia em vermelho, como a pior latência.
+            self.update_bar(key, 100.0, system_info.format_latency(None))
+        else:
+            pct = (self.internet_ms / PING_FULL_SCALE_MS) * 100.0
+            self.update_bar(key, pct, system_info.format_latency(self.internet_ms))
+
     def redraw_row(self, key):
         row = self.rows.get(key)
         if row is None:
@@ -656,6 +700,14 @@ class SystemMonitorOverlay:
         else:
             # Sem total confiável não há porcentagem: mostra só o usado.
             self.update_bar("VRAM", 0, f"{self.vram_used_gb:.1f} GB")
+
+        down, up = self._update_network_rates()
+        self.update_bar(
+            themes.NETWORK_KEY,
+            ((down + up) / NET_FULL_SCALE_BPS) * 100.0,
+            system_info.format_network_speed(down, up),
+        )
+        self._update_internet_row()
 
         for mountpoint, disk in self.disks.items():
             try:
@@ -935,7 +987,7 @@ class SystemMonitorOverlay:
             "Sobre",
             f"{version.APP_NAME} {version.__version__}\n"
             "by Brodrigos\n\n"
-            "Overlay de CPU, RAM, GPU, VRAM e discos locais.\n"
+            "Overlay de CPU, RAM, GPU, VRAM, rede, internet e discos locais.\n"
             f"{version.REPO_URL}",
             parent=self.root,
         )

@@ -75,7 +75,7 @@ cat > "$DESKTOP" <<EOF
 [Desktop Entry]
 Type=Application
 Name=SimplyMonitorGPU
-Comment=Overlay de CPU, RAM, GPU, VRAM e discos
+Comment=Overlay de CPU, RAM, GPU, VRAM, rede, internet e discos
 Exec=simplymonitorgpu
 Icon=simplymonitorgpu
 Terminal=false
