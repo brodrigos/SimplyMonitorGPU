@@ -345,6 +345,14 @@ docs/screenshot.png               Screenshot usado neste README
 
 [MIT](LICENSE) © 2026 brodrigos.
 
+## Release v1.0.12
+
+- **Velocidade de rede**: nova linha **REDE** com download e upload em tempo real (`↓1,2M/s ↑0,3M/s`), somando todas as interfaces sem o loopback; a barra fica cheia em 10 MB/s.
+- **Internet**: nova linha **PING** com status e latência (`Conectado · 12 ms` ou `Sem internet`), conferida a cada 5 s por uma conexão TCP a IPs públicos (`1.1.1.1:443`, `8.8.8.8:53`, `9.9.9.9:443`) numa thread separada; a barra vai até 200 ms e muda de cor: verde abaixo de 100 ms, amarelo até 160 ms e vermelho acima disso ou sem internet.
+- As duas linhas entram nos 6 temas, com sparkline quando o tema tem; a linha PING usa as mesmas faixas de cor dos discos.
+- Testes novos em `tests/test_core.py` (taxas, formatação e latência TCP) e no `tests/ui_smoke.py`; screenshots do README atualizados pelo CI.
+- Sem dependências novas: usa `psutil` (já usado) e `socket` da biblioteca padrão.
+
 ## Release v1.0.11
 
 - **Ícone novo para o app**: desenho novo (monitor com as barras de uso) gerado por `tools/make_icon.py` em `assets/icon.png` (1024x1024), `assets/icon.ico` com todos os tamanhos do Windows (16 a 256) e PNGs em `assets/icons/icon-<N>.png` (16 a 512).
