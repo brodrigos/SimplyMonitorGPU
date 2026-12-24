@@ -347,6 +347,13 @@ docs/screenshot.png               Screenshot usado neste README
 
 [MIT](LICENSE) © 2026 brodrigos.
 
+## Release v1.0.13
+
+- **Correção da atualização automática**: quando a API do GitHub falha (limite de 60 consultas por hora por IP, bloqueio de `api.github.com` ou erro de rede), o app agora lê a página pública de releases do `github.com` (`releases/latest` + `expanded_assets`) para obter a versão, os links dos assets e o `sha256`, e segue com a atualização normalmente.
+- O aviso **Verificar atualizações** passa a mostrar o motivo real da falha (ex.: `HTTP 403`, tempo esgotado) e o link para baixar a release manualmente.
+- Testes novos em `tests/test_updater.py` cobrem o plano B sem rede (parser do HTML e falha da API) e a formatação dos erros.
+- Quem está numa versão antiga (como a 1.0.9) e não consegue consultar o GitHub precisa instalar esta versão uma vez manualmente; depois disso a atualização automática já usa o plano B.
+
 ## Release v1.0.12
 
 - **Velocidade de rede**: nova linha **REDE** com download e upload em tempo real (`↓1,2M/s ↑0,3M/s`), somando todas as interfaces sem o loopback; a barra fica cheia em 10 MB/s.
