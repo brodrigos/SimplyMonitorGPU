@@ -11,6 +11,7 @@ o app mostra o convite para abrir a página de releases.
 """
 
 import hashlib
+import html
 import json
 import os
 import re
@@ -18,12 +19,15 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.parse
 import urllib.request
 
 import system_info
 import version
 
 RELEASES_API = "https://api.github.com/repos/brodrigos/SimplyMonitorGPU/releases/latest"
+RELEASES_WEB = f"{version.REPO_URL}/releases/latest"
 APPIMAGE_ENV = "APPIMAGE"
 CHUNK_SIZE = 256 * 1024
 _VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
@@ -100,11 +104,112 @@ def expected_sha256(asset):
     return value
 
 
-def fetch_latest(opener=urllib.request.urlopen, timeout=8):
-    """JSON da última release publicada no GitHub."""
-    request = urllib.request.Request(RELEASES_API, headers={"User-Agent": _user_agent()})
+def describe_error(error):
+    """Mensagem curta de uma falha de rede/HTTP para mostrar ao usuário."""
+    if isinstance(error, urllib.error.HTTPError):
+        reason = str(getattr(error, "reason", "") or "").strip()
+        return f"HTTP {error.code} ({reason})" if reason else f"HTTP {error.code}"
+    if isinstance(error, urllib.error.URLError):
+        reason = getattr(error, "reason", error)
+        if isinstance(reason, Exception):
+            return f"{type(reason).__name__}: {reason}"
+        return str(reason)
+    text = str(error).strip() or type(error).__name__
+    return text[:200]
+
+
+def parse_tag_from_url(url):
+    """Extrai a tag de ``.../releases/tag/v1.0.12``."""
+    match = re.search(r"/releases/tag/([^/?#\"']+)", str(url or ""))
+    if not match:
+        raise UpdateError("o GitHub não redirecionou para a página da última release")
+    return urllib.parse.unquote(match.group(1))
+
+
+def parse_web_release(tag, page):
+    """Release no mesmo formato da API a partir da página pública do GitHub.
+
+    Usada como plano B quando a API falha (ela limita 60 consultas por hora por
+    IP). Cada asset tem o link de download e o digest sha256 no HTML.
+    """
+    parsed = system_info.tag_version(tag)
+    if not _VERSION_RE.match(parsed):
+        raise UpdateError(f"release com tag inesperada: {tag!r}")
+
+    digests = {}
+    for button in re.findall(r"<clipboard-copy\b[^>]*>", page or ""):
+        label = re.search(r'aria-label="Copy to clipboard digest for ([^"]+)"', button)
+        value = re.search(r'value="(sha256:[0-9a-fA-F]{64})"', button)
+        if label and value:
+            digests[html.unescape(label.group(1))] = value.group(1).lower()
+
+    assets = []
+    seen = set()
+    for href in re.findall(r'href="([^"]*?/releases/download/[^"]+)"', page or ""):
+        href = html.unescape(href)
+        if f"/releases/download/{tag}/" not in href:
+            continue
+        name = urllib.parse.unquote(href.rsplit("/", 1)[-1].split("?")[0])
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        asset = {
+            "name": name,
+            "browser_download_url": urllib.parse.urljoin("https://github.com/", href),
+        }
+        if name in digests:
+            asset["digest"] = digests[name]
+        assets.append(asset)
+
+    return {
+        "tag_name": tag,
+        "assets": assets,
+        "html_url": f"{version.REPO_URL}/releases/tag/{tag}",
+        "body": "",
+    }
+
+
+def fetch_latest_web(opener=urllib.request.urlopen, timeout=8):
+    """Plano B: lê a última release nas páginas públicas do github.com."""
+    headers = {"User-Agent": _user_agent(), "Accept": "text/html"}
+    request = urllib.request.Request(RELEASES_WEB, headers=headers)
     with opener(request, timeout=timeout) as response:
-        return json.load(response)
+        getter = getattr(response, "geturl", None)
+        final_url = getter() if callable(getter) else getattr(response, "url", "")
+    tag = parse_tag_from_url(final_url)
+
+    expanded_url = f"{version.REPO_URL}/releases/expanded_assets/{tag}"
+    request = urllib.request.Request(expanded_url, headers=headers)
+    with opener(request, timeout=timeout) as response:
+        page = response.read().decode("utf-8", "replace")
+    return parse_web_release(tag, page)
+
+
+def fetch_latest(opener=urllib.request.urlopen, timeout=8):
+    """Dados da última release publicada no GitHub.
+
+    Tenta primeiro a API; se falhar (limite de consultas por IP, bloqueio de
+    api.github.com ou resposta inválida), lê a página pública de releases do
+    github.com, que traz os mesmos assets e o sha256.
+    """
+    try:
+        request = urllib.request.Request(
+            RELEASES_API,
+            headers={
+                "User-Agent": _user_agent(),
+                "Accept": "application/vnd.github+json",
+            },
+        )
+        with opener(request, timeout=timeout) as response:
+            return json.load(response)
+    except Exception as api_error:
+        try:
+            return fetch_latest_web(opener=opener, timeout=timeout)
+        except Exception as web_error:
+            raise UpdateError(
+                f"API do GitHub: {describe_error(api_error)}; "
+                f"página de releases: {describe_error(web_error)}"
+            ) from None
 
 
 def plan_update(release, current, target, platform=None):

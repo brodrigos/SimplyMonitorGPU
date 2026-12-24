@@ -786,12 +786,15 @@ class SystemMonitorOverlay:
             try:
                 release = updater.fetch_latest()
                 latest = updater.release_version(release)
-            except Exception:
+            except Exception as error:
                 if not silent:
+                    detail = updater.describe_error(error)
                     self._ui(lambda: messagebox.showinfo(
                         "Verificar atualizações",
                         "Não foi possível consultar o GitHub agora.\n"
-                        f"Você está na versão {current}.",
+                        f"Detalhe: {detail}\n\n"
+                        f"Você está na versão {current}.\n"
+                        f"Baixe manualmente em {version.REPO_URL}/releases/latest",
                         parent=self.root,
                     ))
                 return

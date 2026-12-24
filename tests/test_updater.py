@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import urllib.error
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -45,6 +46,122 @@ class FakeResponse(io.BytesIO):
     def __init__(self, data, headers=None):
         super().__init__(data)
         self.headers = headers or {}
+
+
+WEB_PAGE_TEMPLATE = '''
+<li>
+  <a href="/brodrigos/SimplyMonitorGPU/releases/download/{tag}/SimplyMonitorGPU-Portable-{version}.exe" rel="nofollow">
+    <span class="text-bold">SimplyMonitorGPU-Portable-{version}.exe</span>
+  </a>
+  <clipboard-copy aria-label="Copy to clipboard digest for SimplyMonitorGPU-Portable-{version}.exe" type="button" value="sha256:{a}"></clipboard-copy>
+</li>
+<li>
+  <a href="/brodrigos/SimplyMonitorGPU/releases/download/{tag}/SimplyMonitorGPU-{version}-x86_64.AppImage" rel="nofollow">
+    <span class="text-bold">SimplyMonitorGPU-{version}-x86_64.AppImage</span>
+  </a>
+  <clipboard-copy aria-label="Copy to clipboard digest for SimplyMonitorGPU-{version}-x86_64.AppImage" type="button" value="sha256:{b}"></clipboard-copy>
+</li>
+'''
+
+
+class WebResponse(FakeResponse):
+    def __init__(self, data, url="", headers=None):
+        super().__init__(data, headers=headers)
+        self.url = url
+
+    def geturl(self):
+        return self.url
+
+
+class WebFallbackTests(unittest.TestCase):
+    def page(self, tag="v9.9.9", version_str="9.9.9"):
+        return WEB_PAGE_TEMPLATE.format(
+            tag=tag, version=version_str, a="a" * 64, b="b" * 64
+        ).encode("utf-8")
+
+    def test_parse_tag_from_url(self):
+        self.assertEqual(
+            updater.parse_tag_from_url("https://github.com/brodrigos/SimplyMonitorGPU/releases/tag/v1.0.12"),
+            "v1.0.12",
+        )
+        with self.assertRaises(updater.UpdateError):
+            updater.parse_tag_from_url("https://github.com/brodrigos/SimplyMonitorGPU/releases")
+
+    def test_parse_web_release_reads_assets_and_digests(self):
+        release = updater.parse_web_release("v9.9.9", self.page().decode("utf-8"))
+        self.assertEqual(release["tag_name"], "v9.9.9")
+        self.assertEqual(release["html_url"], version.REPO_URL + "/releases/tag/v9.9.9")
+        assets = {asset["name"]: asset for asset in release["assets"]}
+        self.assertEqual(
+            set(assets),
+            {"SimplyMonitorGPU-Portable-9.9.9.exe", "SimplyMonitorGPU-9.9.9-x86_64.AppImage"},
+        )
+        portable = assets["SimplyMonitorGPU-Portable-9.9.9.exe"]
+        self.assertEqual(
+            portable["browser_download_url"],
+            "https://github.com/brodrigos/SimplyMonitorGPU/releases/download/v9.9.9/SimplyMonitorGPU-Portable-9.9.9.exe",
+        )
+        self.assertEqual(portable["digest"], "sha256:" + "a" * 64)
+
+    def test_web_release_plans_an_update(self):
+        release = updater.parse_web_release("v9.9.9", self.page().decode("utf-8"))
+        plan = updater.plan_update(
+            release,
+            "1.0.0",
+            {"kind": "exe", "appimage": False},
+            platform="win32",
+        )
+        self.assertEqual(plan["version"], "9.9.9")
+        self.assertEqual(plan["sha256"], "a" * 64)
+
+    def test_fetch_latest_falls_back_to_web_when_api_fails(self):
+        seen = []
+
+        def opener(request, timeout=None):
+            url = request.full_url
+            seen.append(url)
+            if url == updater.RELEASES_API:
+                raise urllib.error.HTTPError(url, 403, "rate limit exceeded", {}, None)
+            if url == updater.RELEASES_WEB:
+                return WebResponse(
+                    b"",
+                    url="https://github.com/brodrigos/SimplyMonitorGPU/releases/tag/v9.9.9",
+                )
+            if url.endswith("/releases/expanded_assets/v9.9.9"):
+                return WebResponse(self.page())
+            raise AssertionError("URL inesperada: " + url)
+
+        release = updater.fetch_latest(opener=opener, timeout=3)
+        self.assertEqual(release["tag_name"], "v9.9.9")
+        self.assertEqual(
+            seen,
+            [
+                updater.RELEASES_API,
+                updater.RELEASES_WEB,
+                version.REPO_URL + "/releases/expanded_assets/v9.9.9",
+            ],
+        )
+
+    def test_fetch_latest_reports_both_failures(self):
+        def opener(request, timeout=None):
+            if request.full_url == updater.RELEASES_API:
+                raise urllib.error.HTTPError(request.full_url, 403, "rate limit exceeded", {}, None)
+            raise urllib.error.URLError("sem rede")
+
+        with self.assertRaises(updater.UpdateError) as caught:
+            updater.fetch_latest(opener=opener, timeout=1)
+        text = str(caught.exception)
+        self.assertIn("API do GitHub: HTTP 403", text)
+        self.assertIn("página de releases: sem rede", text)
+
+    def test_describe_error_formats_common_failures(self):
+        http = urllib.error.HTTPError("u", 403, "rate limit exceeded", {}, None)
+        self.assertEqual(updater.describe_error(http), "HTTP 403 (rate limit exceeded)")
+        self.assertEqual(
+            updater.describe_error(urllib.error.URLError(TimeoutError("timed out"))),
+            "TimeoutError: timed out",
+        )
+        self.assertEqual(updater.describe_error(OSError("sem rota")), "sem rota")
 
 
 class PlanTests(unittest.TestCase):

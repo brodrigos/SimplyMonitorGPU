@@ -66,6 +66,8 @@ Cerca de 3 segundos depois de abrir, e quando você escolhe **Verificar atualiza
 
 A troca só acontece se o `sha256` do arquivo baixado bater com o que o GitHub informa para o asset da release; se a release não trouxer o hash, a atualização é recusada. A checagem automática fica silenciosa quando você já está na versão mais recente ou quando não há internet.
 
+Se a API do GitHub não responder (por exemplo, limite de 60 consultas por hora por IP ou bloqueio de `api.github.com`), o app lê a página pública de releases do `github.com` como plano B: a versão vem do redirecionamento de `releases/latest` e os assets e o `sha256` vêm de `releases/expanded_assets/<tag>`. Se as duas consultas falharem, o aviso **Verificar atualizações** mostra o motivo real (ex.: `HTTP 403`, tempo esgotado) e o link para baixar manualmente em `https://github.com/brodrigos/SimplyMonitorGPU/releases/latest`.
+
 Durante o download (cerca de 20 MB) aparece uma janela pequena com a barra de progresso e o texto `12,5 / 20,0 MB (62%)`, e o título do ícone da bandeja mostra `SimplyMonitorGPU <versão> — baixando atualização 62%`. O download roda numa thread separada, então o overlay continua atualizando CPU, RAM, GPU, VRAM, rede, internet e discos normalmente, e a janela de progresso fica por cima das outras.
 
 ## Linux (CachyOS, EndeavourOS, Arch e Wayland)
