@@ -4,6 +4,6 @@
 # A bandeja usa pystray: com GTK/AppIndicator (python-gobject) ou, sem eles,
 # pelo backend Xorg (python-xlib, instalado junto com o pystray).
 psutil>=5.9
-nvidia-ml-py>=12
+nvidia-ml-py>=13.620.70
 pillow>=10
 pystray>=0.19
